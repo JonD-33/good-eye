@@ -55,18 +55,18 @@ async def main(page: ft.Page):
     strength_row = ft.Row(spacing=8)                              # Subtle / Natural / Bold, same size whichever is on
     # manual changes, used when Good Eye Auto is off; they apply to every picked photo
     MANUAL = [("Brightness", "light", -100, 100, 0), ("Contrast", "contrast", -100, 100, 0),
-              ("Saturation", "saturation", -100, 100, 0), ("Warmth", "warmth", -100, 100, 0),
-              ("Shadows", "shadows", -100, 100, 0), ("Highlights", "highlights", -100, 100, 0),
-              ("Sharpness", "sharpen", 0, 100, 0)]
+              ("Highlights", "highlights", -100, 100, 0), ("Shadows", "shadows", -100, 100, 0),
+              ("Whites", "whites", -100, 100, 0), ("Blacks", "blacks", -100, 100, 0),
+              ("Sharpness", "sharpen", 0, 100, 0), ("Clarity", "clarity", -100, 100, 0),
+              ("Vibrance", "vibrance", -100, 100, 0)]
     manual_vals = {a: d for _, a, _, _, d in MANUAL}
-    straighten_sw = ft.Switch(value=True, active_color=CYAN)
 
     def manual_settings():
         v = manual_vals
         return polish.Settings(manual=True, light=v["light"] / 100, contrast=1 + v["contrast"] / 250,
-                               saturation=1 + v["saturation"] / 100, warmth=v["warmth"] / 100,
-                               shadows=v["shadows"] / 100, highlights=v["highlights"] / 100,
-                               sharpen=v["sharpen"] / 50, straighten=straighten_sw.value)
+                               warmth=0.0, shadows=v["shadows"] / 100, highlights=v["highlights"] / 100,
+                               whites=v["whites"] / 100, blacks=v["blacks"] / 100, sharpen=v["sharpen"] / 50,
+                               clarity=v["clarity"] / 100, vibrance=v["vibrance"] / 100, straighten=True)
 
     def edited(t):
         """A small copy as it will come out: your manual changes (Auto off) and then the look."""
@@ -229,16 +229,13 @@ async def main(page: ft.Page):
         for (_, a, lo, _, d), row in zip(MANUAL, manual_rows):
             manual_vals[a] = d; row.controls[1].value = d
             value_texts[a].value = f"{d:+d}" if lo < 0 else f"{d}"
-        straighten_sw.value = True
         page.run_task(refresh_all)
 
-    straighten_sw.on_change = lambda e: page.run_task(refresh_all)
     manual_panel = ft.Container(ft.Column([
         ft.Row([ft.Text("Your changes", size=17, weight=ft.FontWeight.W_600, color=TXT, expand=True),
                 ft.TextButton("Reset", on_click=reset_manual)]),
         ft.Text("These go on every photo you picked. The photos above show them.", color=SUB, size=13),
         *manual_rows,
-        ft.Row([ft.Text("Straighten the horizon", color=TXT, size=13, expand=True), straighten_sw], height=44),
     ], spacing=2), bgcolor=PANEL, border_radius=20, padding=ft.Padding.only(left=16, right=8, top=8, bottom=8),
         visible=False)
     auto_sub = ft.Text("Picks the best settings for each photo", color=SUB, size=13)

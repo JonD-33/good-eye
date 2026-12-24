@@ -21,6 +21,10 @@ class Settings:
     saturation: float = 1.0         # 0 (grey) .. 2
     shadows: float = 0.0            # -1..1, lifts or deepens the dark parts
     highlights: float = 0.0         # -1..1, brightens or pulls back the bright parts
+    whites: float = 0.0             # -1..1, moves the brightest point
+    blacks: float = 0.0             # -1..1, moves the darkest point
+    clarity: float = 0.0            # -1..1, punch in edges and texture
+    vibrance: float = 0.0           # -1..1, boosts dull colours more than strong ones
 
 
 @dataclass
@@ -80,10 +84,31 @@ def polish(im: Image.Image, s: Settings | None = None, preview: Image.Image | No
     if abs(s.highlights) > 0.01:       # most change in the bright end, none at black
         tone = tone + s.highlights * 60 * (x / 255) ** 2 * (1 - x / 255) ** 0.5
         changes.append((f"Highlights {s.highlights * 100:+.0f}", "set by you"))
+    if abs(s.blacks) > 0.01 or abs(s.whites) > 0.01:   # move the end points, keep the middle
+        lo, hi = s.blacks * 40, 255 + s.whites * 40         # + lifts the darkest point, - deepens it
+        tone = lo + (tone / 255) * (hi - lo)
+        if abs(s.whites) > 0.01:
+            changes.append((f"Whites {s.whites * 100:+.0f}", "set by you"))
+        if abs(s.blacks) > 0.01:
+            changes.append((f"Blacks {s.blacks * 100:+.0f}", "set by you"))
     tone = np.clip(tone, 0, 255)
     lut = np.concatenate([np.clip((np.interp(np.clip(x * g, 0, 255), x, tone) - 128) * c + 128, 0, 255)
                           for g in gain]).astype(np.uint8)
     out = out.point(lut.tolist())
+    if abs(s.vibrance) > 0.01:
+        a = np.asarray(out, np.float32)
+        mx, mn = a.max(2, keepdims=True), a.min(2, keepdims=True)
+        sat = (mx - mn) / (mx + 1e-3)
+        gray = a.mean(2, keepdims=True)
+        amt = s.vibrance * (1 - sat) * 0.9               # quiet colours move most, strong ones barely
+        out = Image.fromarray(np.clip(gray + (a - gray) * (1 + amt), 0, 255).astype(np.uint8))
+        changes.append((f"Vibrance {s.vibrance * 100:+.0f}", "set by you"))
+    if abs(s.clarity) > 0.01:
+        if s.clarity > 0:
+            out = out.filter(ImageFilter.UnsharpMask(radius=max(8, out.width // 120), percent=int(60 * s.clarity), threshold=2))
+        else:
+            out = Image.blend(out, out.filter(ImageFilter.GaussianBlur(max(2, out.width // 400))), -s.clarity * 0.6)
+        changes.append((f"Clarity {s.clarity * 100:+.0f}", "set by you"))
     if abs(s.saturation - 1) > 0.01:
         out = ImageEnhance.Color(out).enhance(s.saturation)
         changes.append((f"Saturation {(s.saturation - 1) * 100:+.0f}", "set by you"))

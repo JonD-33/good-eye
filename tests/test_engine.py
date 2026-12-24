@@ -141,3 +141,16 @@ def test_face_checks_change_the_grade():
     # in a burst, the shot with everyone's eyes open wins even when another is a little sharper
     imgs = [scene(sx=.33, sy=.33), scene(sx=.33, sy=.33, blur=1)]
     assert duplicates.keep_best(imgs, [0, 1], [people(shut), people(open_)]) == 1
+
+
+def test_manual_controls_move_the_right_way():
+    from goodeye import polish
+    import numpy as np
+    im = scene(sx=.33, sy=.33)
+    base = np.asarray(polish.polish(im, polish.Settings(manual=True)).image, float)
+    def mean(**k): return np.asarray(polish.polish(im, polish.Settings(manual=True, **k)).image, float).mean()
+    for k in ("light", "shadows", "highlights", "whites", "blacks"):
+        assert mean(**{k: 0.6}) > base.mean() > mean(**{k: -0.6}), k
+    sat = lambda a: (a.max(2) - a.min(2)).mean()
+    vib = np.asarray(polish.polish(im, polish.Settings(manual=True, vibrance=0.8)).image, float)
+    assert sat(vib) > sat(base)
