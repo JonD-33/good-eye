@@ -23,5 +23,5 @@ org = "io.github.jond33"
 
 [tool.flet.app]
 path = "."
-exclude = ["tests", ".github"]
+exclude = ["tests", ".github", "tools"]
 

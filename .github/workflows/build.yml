@@ -16,7 +16,7 @@ jobs:
           distribution: temurin
           java-version: "17"
       - run: pip install flet==1.1.4
-      - run: flet build apk --yes --verbose
+      - run: flet build apk --yes --verbose --splash-color "#08090E" --splash-dark-color "#08090E"
       - name: Checksums
         run: |
           cd build/apk

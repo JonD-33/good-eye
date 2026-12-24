@@ -23,11 +23,12 @@ def test_main_flow(tmp_path, monkeypatch):
         return [types.SimpleNamespace(path=x) for x in paths]
     monkeypatch.setattr(ft.FilePicker, "pick_files", fake_pick)
     monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("GOODEYE_SPLASH_SECONDS", "0")
 
     async def go():
         page = FakePage(); await app.main(page)
         body = page.controls[0].content
-        await body.content.controls[1].on_click(None)          # Polish photos
+        await body.content.controls[-2].on_click(None)         # Polish photos
         reveal = body.content
         nav = reveal.controls[0]
         assert nav.controls[1].value == "1 of 2"                # the near-same blurry shot is left out
@@ -44,7 +45,7 @@ def test_main_flow(tmp_path, monkeypatch):
         st = collection.load(); st.settings.card_reveal = False; collection.save(st)
         page2 = FakePage(); await app.main(page2)
         b2 = page2.controls[0].content
-        await b2.content.controls[1].on_click(None)
+        await b2.content.controls[-2].on_click(None)
         assert b2.content.controls[0].value.endswith("photos polished")
     asyncio.run(go())
     assert len(list((tmp_path / "Polished").iterdir())) == 2

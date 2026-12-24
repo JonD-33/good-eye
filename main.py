@@ -1,6 +1,7 @@
 """Good Eye app screens (Flet). Android first: everything fits a narrow phone."""
 from __future__ import annotations
 import asyncio
+import os
 import flet as ft
 from goodeye import session, filters, rarity, polish, collection
 
@@ -62,13 +63,15 @@ async def main(page: ft.Page):
         if not files:
             return
         state["paths"] = [f.path for f in files if f.path]
-        count.value = f"{len(state['paths'])} photos to polish"
+        n = len(state["paths"])
+        count.value = f"{n} photo{'s' if n != 1 else ''} to polish"
         bank.controls = [ft.Image(src=p, fit=ft.BoxFit.COVER, border_radius=10) for p in state["paths"][:12]]
         page.update()
 
     home = ft.Column(scroll=ft.ScrollMode.AUTO, spacing=14, controls=[
         ft.Row([ft.Image(src="icon.png", width=40, height=40), ft.Text("Good Eye", size=24, weight=ft.FontWeight.BOLD, color=TXT)]),
-        ft.Row([count, ft.TextButton("Change", on_click=pick)], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+        count,
+        ft.OutlinedButton("Choose photos", icon=ft.Icons.PHOTO_LIBRARY, on_click=pick),
         bank,
         ft.Container(ft.Row([ft.Column([ft.Text("Good Eye Auto", size=18, weight=ft.FontWeight.BOLD, color=TXT),
                                         ft.Text("Picks the best settings for each photo", color=SUB, size=13)], expand=True),
@@ -111,7 +114,7 @@ async def main(page: ft.Page):
         extra = []
         if c.golden_hour:
             extra.append(ft.Container(ft.Text("Golden hour", color="#FFC440", size=13, weight=ft.FontWeight.W_600),
-                                      bgcolor="#14100A", border_radius=14, padding=ft.Padding.symmetric(4, 10)))
+                                      bgcolor="#14100A", border_radius=14, padding=ft.Padding.symmetric(vertical=4, horizontal=10)))
         if st.shooting_tips and c.tip:
             extra.append(ft.Container(ft.Column([ft.Text("Idea for next time, if you like", color=TXT, size=13,
                                                          weight=ft.FontWeight.W_600),
@@ -120,14 +123,21 @@ async def main(page: ft.Page):
         card_box.content = ft.Container(
             ft.Column([
                 head,
-                ft.Container(ft.Image(src=str(c.output), fit=ft.BoxFit.COVER, border_radius=14),
-                             on_click=lambda e, p=c.output: open_photo(p), height=300),
-                ft.Text("Tap photo to open", color=SUB, size=12),
-                ft.Row([ft.Text(str(c.after), size=40, weight=ft.FontWeight.BOLD, color=TXT),
-                        ft.Text(f"score  (+{c.after - c.before} from {c.before})", color=SUB)]),
+                ft.Container(image=ft.DecorationImage(src=str(c.output), fit=ft.BoxFit.COVER),
+                             border_radius=16, height=420, on_click=lambda e, p=c.output: open_photo(p),
+                             alignment=ft.Alignment(1, 1), padding=10,
+                             content=ft.Container(ft.Text("Tap photo to open", color="white", size=12),
+                                                  bgcolor="#B30A0C14", border_radius=12,
+                                                  padding=ft.Padding.symmetric(vertical=4, horizontal=10))),
+                ft.Row([ft.Text(str(c.after), size=48, weight=ft.FontWeight.BOLD, color=TXT),
+                        ft.Column([ft.Text("score", color=SUB, size=14),
+                                   ft.Container(ft.Text(f"+{c.after - c.before} from {c.before}", color="#5ADC8C", size=13),
+                                                bgcolor="#16462E", border_radius=12, padding=ft.Padding.symmetric(vertical=3, horizontal=10))],
+                                  spacing=4)],
+                       alignment=ft.MainAxisAlignment.CENTER, spacing=14),
                 ft.Column([ft.Text(f"• {what}: {why}", color=TXT, size=13) for what, why in c.changes[:4]]),
                 *extra,
-            ], spacing=10),
+            ], spacing=12, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
             bgcolor=PANEL, border_radius=26, padding=18, border=ft.Border.all(4, color))
         nav.controls[1].value = f"{state['i'] + 1} of {len(cards)}"
         page.update()
@@ -267,14 +277,26 @@ async def main(page: ft.Page):
         show([home_screen, collection_view, settings_view][i]())
 
     def home_screen():
-        return ft.Column([home, big_button("Polish photos", start, "Your originals stay untouched")],
-                         expand=True, spacing=10)
+        if not getattr(home, "_has_button", False):
+            home.controls.append(big_button("Polish photos", start, "Your originals stay untouched"))
+            home.controls.append(ft.Container(height=24))
+            home._has_button = True
+        home.expand = True
+        return home
 
-    page.navigation_bar = ft.NavigationBar(bgcolor=PANEL, on_change=nav_change, destinations=[
+    nav_bar = ft.NavigationBar(bgcolor=PANEL, on_change=nav_change, destinations=[
         ft.NavigationBarDestination(icon=ft.Icons.AUTO_FIX_HIGH, label="Polish"),
         ft.NavigationBarDestination(icon=ft.Icons.STYLE, label="Collection"),
         ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="Settings")])
     page.add(ft.SafeArea(body, expand=True))
+    splash_secs = float(os.environ.get("GOODEYE_SPLASH_SECONDS", "3.3"))
+    if splash_secs > 0:
+        page.padding = 0
+        show(ft.Container(ft.Image(src="splash.webp", fit=ft.BoxFit.COVER, gapless_playback=True),
+                          expand=True, bgcolor="#08090E", alignment=ft.Alignment(0, 0)))
+        await asyncio.sleep(splash_secs)
+        page.padding = 16
+    page.navigation_bar = nav_bar
     show(home_screen())
 
 
