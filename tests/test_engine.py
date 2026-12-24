@@ -43,12 +43,19 @@ def test_tiers_order_and_stars():
 
 
 def test_tier_rules():
-    base = dict(sharpness=95, exposure=95, level=95, composition=100, tilt=0)
-    assert rarity.tier(metrics.Rating(on_thirds=False, on_golden_ratio=True, **base)) == "Masterpiece"
-    thirds = dict(base, composition=70)
-    assert rarity.tier(metrics.Rating(on_thirds=True, on_golden_ratio=False, **thirds)) == "Emerald"
-    blurry = dict(base, sharpness=10, exposure=20, level=20, composition=20)
-    assert rarity.tier(metrics.Rating(on_thirds=False, on_golden_ratio=False, **blurry)) == "Quartz"
+    """The tier follows the score out of 100, and a perfect score needs bonus points."""
+    base = dict(sharpness=100, exposure=100, level=100, composition=100, tilt=0, on_thirds=False,
+                on_golden_ratio=True, technical=100, color=100)
+    plain = metrics.Rating(**base)
+    assert plain.score == 90 and rarity.tier(plain) == "Diamond"
+    best = metrics.Rating(finds=["Smile", "Leading lines", "Golden hour light"], light_bonus=5, **base)
+    assert best.score == 100 and rarity.tier(best) == "Masterpiece"
+    assert [rarity.tier_for(s) for s in (59, 60, 70, 80, 90, 95, 97)] == \
+        ["Quartz", "Sapphire", "Emerald", "Ruby", "Diamond", "Diamond", "Masterpiece"]
+    blurry = dict(base, sharpness=10, exposure=20, level=20, composition=20, technical=60, color=40)
+    assert rarity.tier(metrics.Rating(**blurry)) == "Quartz"
+    r = metrics.Rating(**base)
+    assert abs(sum(r.points.values()) - r.score) < 1
 
 
 def test_golden_hour_bonus_counts():
@@ -112,3 +119,25 @@ def test_wider_grading_finds_and_flags():
 def test_blue_hour_find():
     r = metrics.rate(scene(sx=.33, sy=.33), golden_hour=False, sun_elevation=-5.0)
     assert "Blue hour light" in r.finds
+
+
+def test_face_checks_change_the_grade():
+    from goodeye import faces, rarity, duplicates
+    assert faces.find_people(scene(sx=.33, sy=.33)).faces == []        # the pattern files load and run
+    def people(*fs):
+        return faces.People(faces=list(fs), width=512, height=384)
+    open_ = faces.Face(box=(200, 100, 80, 80), eyes=2, smile=True, facing=True, sharp=1.2)
+    shut = faces.Face(box=(200, 100, 80, 80), eyes=0, sharp=1.2)
+    im = scene(sx=.33, sy=.33)
+    a = metrics.rate(im, people=people(open_))
+    b = metrics.rate(im, people=people(shut))
+    assert "Smile" in a.finds and "Looking at the camera" in a.finds
+    assert b.problems[0] == "blink" and b.score < a.score
+    assert a.score - b.score >= 12
+    two = metrics.rate(im, people=people(open_, faces.Face(box=(320, 100, 70, 70), eyes=2, sharp=1.0)))
+    assert "Whole group" in two.finds
+    cut = metrics.rate(im, people=people(faces.Face(box=(0, 100, 80, 80), eyes=2, cut=True, sharp=1.0)))
+    assert "face cut" in cut.problems
+    # in a burst, the shot with everyone's eyes open wins even when another is a little sharper
+    imgs = [scene(sx=.33, sy=.33), scene(sx=.33, sy=.33, blur=1)]
+    assert duplicates.keep_best(imgs, [0, 1], [people(shut), people(open_)]) == 1

@@ -118,21 +118,37 @@ class Rating:
     finds: list = field(default_factory=list)      # things that earned bonus points
     problems: list = field(default_factory=list)   # what held it back, worst first
 
+    # The score is out of 100: 90 points for how well the photo is taken, plus up to 10 bonus points
+    # for something special (golden hour, a smile, leading lines...). A plain, well-taken photo tops out near 90.
+    WEIGHTS = {"composition": 30, "sharpness": 15, "exposure": 15, "level": 10, "technical": 15, "color": 5}
+    MAX_BONUS = 10
+    PENALTY = {"blink": 12, "face cut": 6, "face focus": 8}
+
     @property
     def bonus(self) -> float:
         from .grading import BONUS
-        return float(min(12, sum(BONUS.get(f, 0) for f in self.finds)))
+        found = sum(BONUS.get(f, 0) for f in self.finds) + self.light_bonus
+        return float(min(self.MAX_BONUS, found))
+
+    @property
+    def points(self) -> dict:
+        """Where the score comes from, part by part (adds up to the score before rounding)."""
+        tech = 100.0 if self.technical is None else self.technical
+        col = 70.0 if self.color is None else self.color
+        vals = {"composition": self.composition, "sharpness": self.sharpness, "exposure": self.exposure,
+                "level": self.level, "technical": tech, "color": col}
+        out = {k: self.WEIGHTS[k] * max(0.0, min(100.0, v)) / 100 for k, v in vals.items()}
+        out["bonus"] = self.bonus
+        out["penalty"] = -float(sum(v for k, v in self.PENALTY.items() if k in self.problems))
+        return out
 
     @property
     def score(self) -> int:
-        base = (self.composition * .35 + self.sharpness * .25 + self.exposure * .25 + self.level * .15)
-        if self.technical is not None:
-            base = base * 0.8 + (self.technical * 0.6 + (self.color or 70) * 0.4) * 0.2 + self.bonus
-        return int(round(min(100.0, base + self.light_bonus)))
+        return int(round(max(0.0, min(100.0, sum(self.points.values())))))
 
 
 def rate(im: Image.Image, golden_hour: bool | None = None, sun_elevation: float | None = None,
-         wide: bool = True) -> Rating:
+         wide: bool = True, people=None) -> Rating:
     """Scores a photo. `wide` adds the wider grading: composition finds, technical checks, colour and bonuses."""
     a = _small(im)
     comp = composition(a)
@@ -144,7 +160,7 @@ def rate(im: Image.Image, golden_hour: bool | None = None, sun_elevation: float 
         r.notes.append("Golden hour light")
     if wide:
         from .grading import grade
-        g = grade(a, comp["point"], golden=golden_hour, sun_elev=sun_elevation, sharp=r.sharpness)
+        g = grade(a, comp["point"], golden=golden_hour, sun_elev=sun_elevation, sharp=r.sharpness, people=people)
         r.technical, r.color, r.finds, r.problems = g.technical, g.color, g.finds, g.problems
         if r.on_golden_ratio:
             r.notes.append("Subject on the golden ratio")

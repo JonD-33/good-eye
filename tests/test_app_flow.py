@@ -11,6 +11,7 @@ class FakePage:
         self.services, self.views, self.controls = [], [], []
     def add(self, *c): self.controls.extend(c)
     def update(self): pass
+    def run_task(self, fn, *a): return asyncio.ensure_future(fn(*a))
 
 
 def test_main_flow(tmp_path, monkeypatch):
@@ -118,4 +119,37 @@ def test_big_pick_in_groups_of_ten(tmp_path, monkeypatch):
         stack2 = body.content.controls[0].controls[2].content
         assert len([b for b in stack2.controls if str(getattr(b, "key", "")).startswith("card")]) == 3
         assert len(collection.load().cards) == 13
+    asyncio.run(go())
+
+
+def test_home_filter_preview_and_button_stay_put(tmp_path, monkeypatch):
+    """Picking a look redraws the picked photos with it; the Polish button never leaves the screen."""
+    import main as app
+    paths = []
+    for i in range(5):
+        p = tmp_path / f"h{i}.jpg"; scene(sx=.3 + i * .05, sy=.3).save(p); paths.append(str(p))
+
+    async def fake_pick(self, **kw):
+        return [types.SimpleNamespace(path=x) for x in paths]
+    monkeypatch.setattr(ft.FilePicker, "pick_files", fake_pick)
+    monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("GOODEYE_SPLASH_SECONDS", "0")
+
+    async def go():
+        page = FakePage(); await app.main(page)
+        home = page.controls[0].content.content
+        scroll, button = home.controls[0], home.controls[-2]
+        assert "Polish photos" in button.content.controls[0].value and not scroll.controls[-1].visible is False
+        choose = scroll.controls[2]
+        await choose.on_click(None)
+        bank, looks = scroll.controls[3], scroll.controls[7]
+        assert len(bank.controls) == 5 and len(looks.controls) == 8          # all eight looks fit, 4 to a row
+        before = bank.controls[0].content.src
+        assert isinstance(looks.controls[1].content.controls[0].content.src, bytes)   # each look previews the photo
+        looks.controls[3].on_click(None)                                     # Film
+        await asyncio.sleep(0.5)
+        assert bank.controls[0].content.src != before                       # the photos show the look
+        widths = [c.border.top.width for c in looks.controls]
+        assert len(set(widths)) == 1                                         # same border on every look
+        assert home.controls[-2] is button                                  # still there
     asyncio.run(go())

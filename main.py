@@ -46,26 +46,79 @@ async def main(page: ft.Page):
 
     # ---------- home ----------
     count = ft.Text("Pick photos to polish", size=22, weight=ft.FontWeight.BOLD, color=TXT)
-    bank = ft.GridView(runs_count=4, spacing=6, run_spacing=6, height=190)
+    bank = ft.ResponsiveRow(spacing=6, run_spacing=6)            # the picked photos, shown with the chosen look
     auto_sw = ft.Switch(value=True, active_color=VIOLET)
-    strength = ft.SegmentedButton(selected=["Natural"], segments=[
-        ft.Segment(value=v, label=ft.Text(v)) for v in ("Subtle", "Natural", "Bold")])
-    filter_row = ft.Row(scroll=ft.ScrollMode.AUTO, spacing=10)
-    filter_strength = ft.Slider(min=0, max=100, value=70, visible=False, active_color=CYAN)
+    looks = list(filters.LOOKS)
+    filter_row = ft.ResponsiveRow(spacing=8, run_spacing=8)      # every look fits: 4 to a row, no sideways scroll
+    look_label = ft.Text("Look strength", color=SUB, size=13)
+    filter_strength = ft.Slider(min=0, max=100, value=70, disabled=True, active_color=CYAN, expand=True)
+    strength_row = ft.Row(spacing=8)                              # Subtle / Natural / Bold, same size whichever is on
+    thumbs = {"photos": [], "chips": {}}                         # small copies for the live previews
+
+    def _jpeg(im):
+        import io
+        buf = io.BytesIO(); im.convert("RGB").save(buf, "JPEG", quality=82); return buf.getvalue()
+
+    def chip(name):
+        src = thumbs["chips"].get(name)
+        pic = (ft.Image(src=src, fit=ft.BoxFit.COVER, border_radius=10, gapless_playback=True)
+               if src else ft.Icon(ft.Icons.PHOTO_FILTER if name != filters.DEFAULT else ft.Icons.BLOCK, color=SUB))
+        on = state["opts"].filter_name == name
+        return ft.Container(
+            ft.Column([ft.Container(pic, aspect_ratio=1, border_radius=10, bgcolor=PANEL,
+                                    alignment=ft.Alignment(0, 0), clip_behavior=ft.ClipBehavior.HARD_EDGE),
+                       ft.Text(name, color=TXT if on else SUB, size=12, text_align=ft.TextAlign.CENTER,
+                               weight=ft.FontWeight.W_600 if on else None)],
+                      spacing=4, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+            col={"xs": 3}, data=name, padding=3, border_radius=13,
+            border=ft.Border.all(3, CYAN if on else "transparent"),   # the border is always there, so nothing moves
+            on_click=lambda e, n=name: choose_filter(n))
+
+    def draw_chips():
+        filter_row.controls = [chip(n) for n in looks]
+
+    def draw_bank():
+        name, k = state["opts"].filter_name, filter_strength.value / 100
+        tiles = []
+        for t in thumbs["photos"]:
+            src = _jpeg(filters.apply(t, name, k)) if name != filters.DEFAULT else _jpeg(t)
+            tiles.append(ft.Container(ft.Image(src=src, fit=ft.BoxFit.COVER, gapless_playback=True),
+                                      col={"xs": 3}, aspect_ratio=1, border_radius=10,
+                                      clip_behavior=ft.ClipBehavior.HARD_EDGE))
+        bank.controls = tiles
+
+    async def refresh_previews():
+        await asyncio.to_thread(draw_bank)
+        page.update()
 
     def choose_filter(name):
         state["opts"].filter_name = name
-        filter_strength.visible = name != filters.DEFAULT
-        for c in filter_row.controls:
-            c.border = ft.Border.all(3, CYAN) if c.data == name else None
-        page.update()
+        filter_strength.disabled = name == filters.DEFAULT
+        draw_chips()
+        page.run_task(refresh_previews)
 
-    for name in filters.LOOKS:
-        filter_row.controls.append(ft.Container(
-            ft.Text(name, color=TXT, size=13), data=name, width=78, height=78, bgcolor=PANEL,
-            border_radius=14, alignment=ft.Alignment(0, 0),
-            border=ft.Border.all(3, CYAN) if name == filters.DEFAULT else None,
-            on_click=lambda e, n=name: choose_filter(n)))
+    async def strength_moved(e):
+        state["opts"].filter_strength = filter_strength.value / 100
+        await refresh_previews()
+
+    filter_strength.on_change_end = strength_moved
+
+    def choose_strength(v):
+        state["strength"] = v
+        draw_strength(); page.update()
+
+    def draw_strength():
+        cur = state.get("strength", "Natural")
+        strength_row.controls = [
+            ft.Container(ft.Text(v, color="white" if v == cur else TXT, weight=ft.FontWeight.W_600,
+                                 text_align=ft.TextAlign.CENTER),
+                         expand=1, height=44, alignment=ft.Alignment(0, 0), border_radius=22,
+                         bgcolor=VIOLET if v == cur else PANEL,
+                         border=ft.Border.all(1, VIOLET if v == cur else "#2A2E3E"),
+                         on_click=lambda e, v=v: choose_strength(v))
+            for v in ("Subtle", "Natural", "Bold")]
+
+    draw_chips(); draw_strength()
 
     async def pick(e):
         files = await picker.pick_files(allow_multiple=True, file_type=ft.FilePickerFileType.IMAGE)
@@ -81,10 +134,28 @@ async def main(page: ft.Page):
                             f"Your first {GROUP} cards show in about {_say_time(first)}, and the rest keep going while you look.")
         if len(chosen) > MAX_PHOTOS:
             count.value += f" Good Eye takes up to {MAX_PHOTOS} at a time, so it kept the first {MAX_PHOTOS}."
-        bank.controls = [ft.Image(src=p, fit=ft.BoxFit.COVER, border_radius=10) for p in state["paths"][:12]]
+
+        def load():
+            from goodeye import photoio
+            ts = []
+            for p in state["paths"][:12]:
+                try:
+                    ts.append(photoio.open_small(p, 320))
+                except Exception:
+                    pass
+            thumbs["photos"] = ts
+            thumbs["chips"] = {}
+            if ts:
+                c = ts[0].copy(); c.thumbnail((160, 160))
+                w, h = c.size; m = min(w, h)
+                c = c.crop(((w - m) // 2, (h - m) // 2, (w - m) // 2 + m, (h - m) // 2 + m))
+                thumbs["chips"] = {nm: _jpeg(filters.apply(c, nm, 0.7) if nm != filters.DEFAULT else c) for nm in looks}
+            draw_bank(); draw_chips()
+
+        await asyncio.to_thread(load)
         page.update()
 
-    home = ft.Column(scroll=ft.ScrollMode.AUTO, spacing=14, controls=[
+    home_scroll = ft.Column(scroll=ft.ScrollMode.AUTO, spacing=14, expand=True, controls=[
         ft.Row([ft.Image(src="icon.png", width=40, height=40), ft.Text("Good Eye", size=24, weight=ft.FontWeight.BOLD, color=TXT)]),
         count,
         ft.OutlinedButton("Choose photos", icon=ft.Icons.PHOTO_LIBRARY, on_click=pick),
@@ -94,10 +165,15 @@ async def main(page: ft.Page):
                              auto_sw]), bgcolor=PANEL, border_radius=20, padding=16,
                      border=ft.Border.all(2, VIOLET)),
         ft.Text("Filter look (optional)", size=17, weight=ft.FontWeight.W_600, color=TXT),
-        ft.Text("Goes on top after the polish. Pick None to skip it.", color=SUB, size=13),
-        filter_row, filter_strength,
-        ft.Row([ft.Text("Strength", color=TXT), strength], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+        ft.Text("Goes on top after the polish. Your photos above show the look you pick.", color=SUB, size=13),
+        filter_row,
+        ft.Row([look_label, filter_strength], spacing=8),
+        ft.Text("Polish strength", color=TXT, size=15, weight=ft.FontWeight.W_600),
+        strength_row,
+        ft.Container(height=8),
     ])
+    # the Polish button sits under the scrolling part, so it's always on screen above the bottom bar
+    home = ft.Column([home_scroll], spacing=10, expand=True)
 
     # ---------- working ----------
     ring = ft.ProgressRing(width=224, height=224, stroke_width=11, value=0, color=CYAN, bgcolor="#282C3C",
@@ -189,7 +265,7 @@ async def main(page: ft.Page):
         st = store.settings
         o.blink_blur_check, o.golden_hour_check = st.blink_blur_check, st.golden_hour_check
         o.home_lat, o.home_lon = st.home_lat, st.home_lon
-        o.settings = polish.Settings(strength=list(strength.selected)[0])
+        o.settings = polish.Settings(strength=state.get("strength", "Natural"))
         o.filter_strength = filter_strength.value / 100
         show(working)
         loop = asyncio.get_running_loop()
@@ -350,7 +426,7 @@ async def main(page: ft.Page):
     def home_screen():
         if not getattr(home, "_has_button", False):
             home.controls.append(big_button("Polish photos", start, "Your originals stay untouched"))
-            home.controls.append(ft.Container(height=24))
+            home.controls.append(ft.Container(height=4))
             home._has_button = True
         home.expand = True
         return home

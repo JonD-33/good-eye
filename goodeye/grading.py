@@ -16,6 +16,7 @@ BONUS = {
     "Subject fills the frame": 3, "Blue hour light": 4, "Side light": 2, "Backlight": 2,
     "Vibrant colour": 2, "Complementary colours": 2, "Colour pop": 3, "Sunset": 3, "Full moon": 4,
     "Rainbow": 4, "More than one subject": 2,
+    "Smile": 3, "Looking at the camera": 2, "Whole group": 3,
 }
 
 # Points shown beside each find on a card (golden hour comes from the light bonus in metrics).
@@ -34,6 +35,9 @@ TIPS = {
     "garish": "Colours look strong already; a gentler filter, or none, will look more natural.",
     "lines": "Roads, rails or fences that run toward the subject lead the eye into the photo.",
     "fill": "Stepping closer so the subject fills more of the frame makes it stand out.",
+    "blink": "Taking a few shots in a row gives you one with everyone's eyes open.",
+    "face cut": "Stepping back a little keeps every face whole in the frame.",
+    "face focus": "Tapping the face on the screen before you shoot keeps it sharp.",
 }
 
 
@@ -305,10 +309,21 @@ def colour_finds(a):
 
 # ---------- special sights ----------
 def sunset(a, golden):
+    """A warm, smooth sky: orange or red in the top half, with little fine detail, brighter than the ground."""
     h, s, v = _hsv(a)
-    top = slice(0, a.shape[0] // 2)
-    warm = ((h[top] < 0.11) | (h[top] > 0.95)) & (s[top] > 0.4) & (v[top] > 0.45)
-    return warm.mean() > 0.25 or (golden and warm.mean() > 0.12)
+    n = a.shape[0]
+    top = slice(0, n // 2)
+    warm = ((h[top] < 0.11) | (h[top] > 0.95)) & (s[top] > 0.5) & (v[top] > 0.45)
+    if not (warm.mean() > 0.25 or (golden and warm.mean() > 0.12)):
+        return False
+    hh = h[top][warm]
+    if ((hh > 0.035) & (hh < 0.12)).mean() < 0.25:                  # sunsets glow orange, skin and walls lean pink
+        return False
+    g = _gray(a)
+    gy, gx = np.gradient(g[top])
+    smooth = float(np.hypot(gx, gy)[warm].mean()) < 6.0            # skies are gradients, not texture
+    sky_bright = g[: n // 4].mean() > g[3 * n // 4:].mean()
+    return smooth and sky_bright
 
 
 def full_moon(a):
@@ -347,8 +362,32 @@ def rainbow(a):
 
 
 # ---------- the whole grade ----------
+def people_checks(people, gr: Grade, finds: list):
+    """Faces: eyes open, smiles, looking at the camera, cut off by the edge, in focus, the whole group."""
+    fs = people.faces
+    if not fs:
+        return
+    big = max(f.box[2] for f in fs)
+    blinks = [f for f in fs if f.eyes == 0 and f.box[2] >= big * 0.5]
+    if blinks:
+        gr.technical -= min(30, 15 * len(blinks)); gr.problems.insert(0, "blink")
+    cut = [f for f in fs if f.cut]
+    if cut:
+        gr.technical -= 10; gr.problems.append("face cut")
+    soft = [f for f in fs if f.sharp < 0.35 and f.box[2] >= big * 0.7]
+    if soft and len(soft) == len([f for f in fs if f.box[2] >= big * 0.7]):
+        gr.technical -= 10; gr.problems.append("face focus")
+    if any(f.smile for f in fs):
+        finds.append("Smile")
+    if any(f.facing for f in fs):
+        finds.append("Looking at the camera")
+    if len(fs) >= 2 and not cut and not blinks:
+        finds.append("Whole group")
+    gr.technical = float(max(0.0, gr.technical))
+
+
 def grade(a: np.ndarray, point, golden: bool | None = None, sun_elev: float | None = None,
-          sharp: float | None = None) -> Grade:
+          sharp: float | None = None, people=None) -> Grade:
     sal = saliency(a)
     mask, box, fill = subject_region(sal)
     gr = Grade()
@@ -392,8 +431,13 @@ def grade(a: np.ndarray, point, golden: bool | None = None, sun_elev: float | No
         finds.append("Rainbow")
     if len([b for b in _blobs(sal > np.percentile(sal, 95)) if b > 0.025]) >= 2:
         finds.append("More than one subject")
-    if "Leading lines" not in finds and gr.technical > 80 and "fill" not in gr.problems:
+    if people is not None and people.faces:
+        if "fill" in gr.problems:
+            gr.problems.remove("fill")
+        people_checks(people, gr, finds)
+    elif "Leading lines" not in finds and gr.technical > 80 and "fill" not in gr.problems:
         gr.problems.append("lines")
     gr.finds = finds
-    gr.details = {"leading": round(ll, 3), "fill": round(fill, 3), "colourfulness": round(m, 1)}
+    gr.details["faces"] = len(people.faces) if people is not None else 0
+    gr.details.update({"leading": round(ll, 3), "fill": round(fill, 3), "colourfulness": round(m, 1)})
     return gr

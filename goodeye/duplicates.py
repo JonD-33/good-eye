@@ -1,4 +1,4 @@
-"""Near-same shots: finds bursts and keeps the sharpest one (the blink and blur check)."""
+"""Near-same shots: finds bursts and marks the best one (eyes open, smiles, then sharpness)."""
 from __future__ import annotations
 import numpy as np
 from PIL import Image
@@ -29,6 +29,11 @@ def bursts(images: list[Image.Image], max_dist: int = 10) -> list[list[int]]:
     return groups
 
 
-def keep_best(images: list[Image.Image], group: list[int]) -> int:
-    """The sharpest shot in a burst. (An eyes-open check joins this once a face model is added.)"""
-    return max(group, key=lambda i: sharpness(_small(images[i])))
+def keep_best(images: list[Image.Image], group: list[int], people: list | None = None) -> int:
+    """The best shot in a burst: fewest closed eyes first, then the most smiles, then the sharpest."""
+    def key(i):
+        p = people[i] if people else None
+        blinks = sum(1 for f in p.faces if f.eyes == 0) if p else 0
+        smiles = sum(1 for f in p.faces if f.smile) if p else 0
+        return (-blinks, smiles, sharpness(_small(images[i])))
+    return max(group, key=key)

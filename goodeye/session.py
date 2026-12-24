@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable
-from . import photoio, metrics, polish, rarity, filters, duplicates, sun
+from . import photoio, metrics, polish, rarity, filters, duplicates, sun, faces
 
 
 @dataclass
@@ -20,6 +20,7 @@ class Options:
     home_lat: float | None = None     # used when a photo has no location
     home_lon: float | None = None
     blink_blur_check: bool = True
+    face_checks: bool = True          # eyes open, smiles, facing the camera (finds faces only, never who)
     out_dir: Path | None = None
 
 
@@ -41,11 +42,11 @@ class Card:
     best_of_burst: bool = False       # the best of those near-same shots
 
 
-def tips_for(r: metrics.Rating) -> list[str]:
-    """Ideas for a better shot next time, most useful first."""
+def tips_for(r: metrics.Rating, tilt: float | None = None) -> list[str]:
+    """Ideas for a better shot next time, most useful first. `tilt` is the tilt as shot, when r is the polished photo."""
     from .grading import TIPS
     out = []
-    if abs(r.tilt) > 1:
+    if abs(r.tilt if tilt is None else tilt) > 1:
         out.append("Holding the phone level keeps the horizon straight.")
     for p in r.problems:
         if p in TIPS and TIPS[p] not in out and p != "lines":
@@ -75,10 +76,11 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
     # small copies for scoring and the near-same check; the full photo is opened only to polish it
     images = [photoio.open_small(p) for p in paths]
     # near-same shots (a burst) are all scored and polished on their own merits; the best one is marked
+    people = [faces.find_people(im) for im in images] if opts.face_checks else [None] * len(images)
     burst_of: dict[int, tuple[int, bool]] = {}
     if opts.blink_blur_check and len(images) > 1:
         for group in duplicates.bursts(images):
-            best = duplicates.keep_best(images, group)
+            best = duplicates.keep_best(images, group, people)
             for i in group:
                 burst_of[i] = (len(group), i == best)
     cards = []
@@ -94,15 +96,15 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
                 elev = sun.sun_elevation(info.taken, lat, lon)
             except Exception:
                 elev = None
-        before = metrics.rate(im, gh, elev)
+        before = metrics.rate(im, gh, elev, people=people[i])
         s = opts.settings if not opts.auto else polish.Settings(strength=opts.settings.strength,
                                                                  straighten=opts.settings.straighten)
         full = photoio.open_photo(p)
         res = polish.polish(full, s, preview=im)
         out_im = filters.apply(res.image, opts.filter_name, opts.filter_strength)
         small_after = res.image.copy(); small_after.thumbnail((1024, 1024))
-        after = metrics.rate(small_after, gh, elev)  # filters change the look, not the score
-        t = rarity.tier(after)
+        after = metrics.rate(small_after, gh, elev, people=people[i])  # filters change the look, not the score
+        t = rarity.tier_for(max(after.score, before.score))    # the tier always matches the score shown
         out_dir = opts.out_dir or (p.parent / "Polished")
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / (p.stem + "_goodeye.jpg")
@@ -113,7 +115,8 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
             changes.append(("Golden hour light", "taken near sunrise or sunset, so it gets a light bonus"))
         size, best = burst_of.get(i, (1, False))
         card = Card(p, out, before.score, max(after.score, before.score), t, rarity.STARS[t], changes, gh,
-                    tip=tip_for(before), tips=tips_for(before), finds=list(after.notes),
+                    tip=(tips_for(after, before.tilt) or [None])[0], tips=tips_for(after, before.tilt),
+                    finds=list(after.notes),
                     burst_size=size, best_of_burst=best)
         cards.append(card)
         if progress:
