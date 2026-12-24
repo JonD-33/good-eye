@@ -142,7 +142,7 @@ def test_home_filter_preview_and_button_stay_put(tmp_path, monkeypatch):
         assert "Take a look" in button.content.controls[0].value and not scroll.controls[-1].visible is False
         choose = scroll.controls[2]
         await choose.on_click(None)
-        bank, looks = scroll.controls[3], scroll.controls[7]
+        bank, looks = scroll.controls[3], scroll.controls[8]
         assert len(bank.controls) == 5 and len(looks.controls) == 8          # all eight looks fit, 4 to a row
         before = bank.controls[0].content.src
         assert isinstance(looks.controls[1].content.controls[0].content.src, bytes)   # each look previews the photo
@@ -158,4 +158,15 @@ def test_home_filter_preview_and_button_stay_put(tmp_path, monkeypatch):
         await asyncio.sleep(0.5)
         assert bank.controls[2].border.top.color != "transparent" and bank.controls[0].border.top.color == "transparent"
         assert looks.controls[2].content.controls[0].content.src != first_chip   # the looks now show that photo
+        # Good Eye Auto off: your own changes appear and show on the photos
+        auto, panel = scroll.controls[4].content.controls[1], scroll.controls[5]
+        assert not panel.visible
+        auto.value = False; auto.on_change(None); await asyncio.sleep(0.5)
+        assert panel.visible
+        bright = panel.content.controls[2].controls[1]
+        shown = bank.controls[2].content.src
+        bright.value = 60; bright.on_change(types.SimpleNamespace(control=bright))
+        await bright.on_change_end(types.SimpleNamespace(control=bright)); await asyncio.sleep(0.3)
+        assert bank.controls[2].content.src != shown
+        assert home.controls[-2] is button
     asyncio.run(go())

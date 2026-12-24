@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import math
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageFilter, ImageEnhance
 from .metrics import horizon_tilt, _small
 
 STRENGTH = {"Subtle": 0.5, "Natural": 1.0, "Bold": 1.5}
@@ -17,6 +17,10 @@ class Settings:
     sharpen: float | None = None    # 0..2
     straighten: bool = True
     strength: str = "Natural"
+    manual: bool = False            # True: use the values as set (None means leave it), no auto picks
+    saturation: float = 1.0         # 0 (grey) .. 2
+    shadows: float = 0.0            # -1..1, lifts or deepens the dark parts
+    highlights: float = 0.0         # -1..1, brightens or pulls back the bright parts
 
 
 @dataclass
@@ -40,8 +44,8 @@ def polish(im: Image.Image, s: Settings | None = None, preview: Image.Image | No
     """Polish a photo. `preview` is an optional small copy of it, used to decide the changes quickly."""
     s = s or Settings()
     small = _small(preview if preview is not None else im)
-    auto = _auto(small)
-    k = STRENGTH.get(s.strength, 1.0)
+    auto = Settings(light=0.0, warmth=0.0, contrast=1.0, sharpen=0.0) if s.manual else _auto(small)
+    k = 1.0 if s.manual else STRENGTH.get(s.strength, 1.0)
     light = auto.light if s.light is None else s.light
     warmth = auto.warmth if s.warmth is None else s.warmth
     contrast = auto.contrast if s.contrast is None else s.contrast
@@ -69,10 +73,24 @@ def polish(im: Image.Image, s: Settings | None = None, preview: Image.Image | No
     else:
         c = 1.0
     x = np.arange(256, dtype=np.float32)
-    lut = np.concatenate([np.clip((x * g - 128) * c + 128, 0, 255) for g in gain]).astype(np.uint8)
+    tone = x.copy()
+    if abs(s.shadows) > 0.01:          # most change in the dark end, none at white
+        tone = tone + s.shadows * 60 * (1 - x / 255) ** 2 * (x / 255) ** 0.5
+        changes.append((f"Shadows {s.shadows * 100:+.0f}", "set by you"))
+    if abs(s.highlights) > 0.01:       # most change in the bright end, none at black
+        tone = tone + s.highlights * 60 * (x / 255) ** 2 * (1 - x / 255) ** 0.5
+        changes.append((f"Highlights {s.highlights * 100:+.0f}", "set by you"))
+    tone = np.clip(tone, 0, 255)
+    lut = np.concatenate([np.clip((np.interp(np.clip(x * g, 0, 255), x, tone) - 128) * c + 128, 0, 255)
+                          for g in gain]).astype(np.uint8)
     out = out.point(lut.tolist())
+    if abs(s.saturation - 1) > 0.01:
+        out = ImageEnhance.Color(out).enhance(s.saturation)
+        changes.append((f"Saturation {(s.saturation - 1) * 100:+.0f}", "set by you"))
     if sharpen > 0:
         out = out.filter(ImageFilter.UnsharpMask(radius=1.6, percent=int(60 * sharpen * k), threshold=3))
+    if s.manual:
+        changes = [(what, why if why == "the horizon was tilted" else "set by you") for what, why in changes]
     return Result(out, changes)
 
 

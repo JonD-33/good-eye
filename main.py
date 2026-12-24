@@ -53,6 +53,26 @@ async def main(page: ft.Page):
     look_label = ft.Text("Look strength", color=SUB, size=13)
     filter_strength = ft.Slider(min=0, max=100, value=70, disabled=True, active_color=CYAN, expand=True)
     strength_row = ft.Row(spacing=8)                              # Subtle / Natural / Bold, same size whichever is on
+    # manual changes, used when Good Eye Auto is off; they apply to every picked photo
+    MANUAL = [("Brightness", "light", -100, 100, 0), ("Contrast", "contrast", -100, 100, 0),
+              ("Saturation", "saturation", -100, 100, 0), ("Warmth", "warmth", -100, 100, 0),
+              ("Shadows", "shadows", -100, 100, 0), ("Highlights", "highlights", -100, 100, 0),
+              ("Sharpness", "sharpen", 0, 100, 0)]
+    manual_vals = {a: d for _, a, _, _, d in MANUAL}
+    straighten_sw = ft.Switch(value=True, active_color=CYAN)
+
+    def manual_settings():
+        v = manual_vals
+        return polish.Settings(manual=True, light=v["light"] / 100, contrast=1 + v["contrast"] / 250,
+                               saturation=1 + v["saturation"] / 100, warmth=v["warmth"] / 100,
+                               shadows=v["shadows"] / 100, highlights=v["highlights"] / 100,
+                               sharpen=v["sharpen"] / 50, straighten=straighten_sw.value)
+
+    def edited(t):
+        """A small copy as it will come out: your manual changes (Auto off) and then the look."""
+        if not auto_sw.value:
+            t = polish.polish(t, manual_settings()).image
+        return t
     thumbs = {"photos": [], "chips": {}, "sel": 0}               # small copies for the live previews; sel = photo the looks show
 
     def _jpeg(im):
@@ -81,6 +101,7 @@ async def main(page: ft.Page):
         name, k = state["opts"].filter_name, filter_strength.value / 100
         tiles = []
         for i, t in enumerate(thumbs["photos"]):
+            t = edited(t)
             src = _jpeg(filters.apply(t, name, k)) if name != filters.DEFAULT else _jpeg(t)
             on = i == thumbs["sel"] and len(thumbs["photos"]) > 1
             tiles.append(ft.Container(ft.Image(src=src, fit=ft.BoxFit.COVER, gapless_playback=True),
@@ -96,7 +117,7 @@ async def main(page: ft.Page):
         thumbs["chips"] = {}
         if not ts:
             return
-        c = ts[min(thumbs["sel"], len(ts) - 1)].copy(); c.thumbnail((160, 160))
+        c = edited(ts[min(thumbs["sel"], len(ts) - 1)].copy()); c.thumbnail((160, 160))
         w, h = c.size; m = min(w, h)
         c = c.crop(((w - m) // 2, (h - m) // 2, (w - m) // 2 + m, (h - m) // 2 + m))
         thumbs["chips"] = {nm: _jpeg(filters.apply(c, nm, 0.7) if nm != filters.DEFAULT else c) for nm in looks}
@@ -175,20 +196,78 @@ async def main(page: ft.Page):
         await asyncio.to_thread(load)
         page.update()
 
+    value_texts = {}
+
+    def slider_row(label, attr, lo, hi, d):
+        val = ft.Text(f"{d:+d}" if lo < 0 else f"{d}", color=TXT, size=13, width=40, text_align=ft.TextAlign.RIGHT)
+        value_texts[attr] = val
+
+        def moving(e):
+            v = int(round(e.control.value)); manual_vals[attr] = v
+            val.value = f"{v:+d}" if lo < 0 else f"{v}"
+            try:
+                val.update()
+            except Exception:          # not on screen yet
+                pass
+
+        async def done(e):
+            manual_vals[attr] = int(round(e.control.value))
+            await refresh_all()
+        sl = ft.Slider(min=lo, max=hi, value=d, divisions=hi - lo, active_color=VIOLET, expand=True,
+                       on_change=moving, on_change_end=done, data=attr)
+        return ft.Row([ft.Text(label, color=TXT, size=13, width=84), sl, val], spacing=4, height=40)
+
+    async def refresh_all():
+        def work():
+            make_chips(); draw_bank(); draw_chips()
+        await asyncio.to_thread(work)
+        page.update()
+
+    manual_rows = [slider_row(*m) for m in MANUAL]
+
+    def reset_manual(e):
+        for (_, a, lo, _, d), row in zip(MANUAL, manual_rows):
+            manual_vals[a] = d; row.controls[1].value = d
+            value_texts[a].value = f"{d:+d}" if lo < 0 else f"{d}"
+        straighten_sw.value = True
+        page.run_task(refresh_all)
+
+    straighten_sw.on_change = lambda e: page.run_task(refresh_all)
+    manual_panel = ft.Container(ft.Column([
+        ft.Row([ft.Text("Your changes", size=17, weight=ft.FontWeight.W_600, color=TXT, expand=True),
+                ft.TextButton("Reset", on_click=reset_manual)]),
+        ft.Text("These go on every photo you picked. The photos above show them.", color=SUB, size=13),
+        *manual_rows,
+        ft.Row([ft.Text("Straighten the horizon", color=TXT, size=13, expand=True), straighten_sw], height=44),
+    ], spacing=2), bgcolor=PANEL, border_radius=20, padding=ft.Padding.only(left=16, right=8, top=8, bottom=8),
+        visible=False)
+    auto_sub = ft.Text("Picks the best settings for each photo", color=SUB, size=13)
+    strength_title = ft.Text("Polish strength", color=TXT, size=15, weight=ft.FontWeight.W_600)
+
+    def auto_changed(e):
+        on = auto_sw.value
+        manual_panel.visible = not on
+        strength_title.visible = strength_row.visible = on
+        auto_sub.value = "Picks the best settings for each photo" if on else "Off: you make the changes yourself below"
+        page.run_task(refresh_all)
+
+    auto_sw.on_change = auto_changed
+
     home_scroll = ft.Column(scroll=ft.ScrollMode.AUTO, spacing=14, expand=True, controls=[
         ft.Row([ft.Image(src="icon.png", width=40, height=40), ft.Text("Good Eye", size=24, weight=ft.FontWeight.BOLD, color=TXT)]),
         count,
         ft.OutlinedButton("Choose photos", icon=ft.Icons.PHOTO_LIBRARY, on_click=pick),
         bank,
         ft.Container(ft.Row([ft.Column([ft.Text("Good Eye Auto", size=18, weight=ft.FontWeight.BOLD, color=TXT),
-                                        ft.Text("Picks the best settings for each photo", color=SUB, size=13)], expand=True),
+                                        auto_sub], expand=True),
                              auto_sw]), bgcolor=PANEL, border_radius=20, padding=16,
                      border=ft.Border.all(2, VIOLET)),
+        manual_panel,
         ft.Text("Filter look (optional)", size=17, weight=ft.FontWeight.W_600, color=TXT),
         ft.Text("Goes on top after the polish. Tap a photo above to see every look on it.", color=SUB, size=13),
         filter_row,
         ft.Row([look_label, filter_strength], spacing=8),
-        ft.Text("Polish strength", color=TXT, size=15, weight=ft.FontWeight.W_600),
+        strength_title,
         strength_row,
         ft.Container(height=8),
     ])
@@ -285,7 +364,8 @@ async def main(page: ft.Page):
         st = store.settings
         o.blink_blur_check, o.golden_hour_check = st.blink_blur_check, st.golden_hour_check
         o.home_lat, o.home_lon = st.home_lat, st.home_lon
-        o.settings = polish.Settings(strength=state.get("strength", "Natural"))
+        o.settings = (polish.Settings(strength=state.get("strength", "Natural")) if auto_sw.value
+                      else manual_settings())
         o.filter_strength = filter_strength.value / 100
         show(working)
         loop = asyncio.get_running_loop()
