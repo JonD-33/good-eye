@@ -53,7 +53,7 @@ async def main(page: ft.Page):
     look_label = ft.Text("Look strength", color=SUB, size=13)
     filter_strength = ft.Slider(min=0, max=100, value=70, disabled=True, active_color=CYAN, expand=True)
     strength_row = ft.Row(spacing=8)                              # Subtle / Natural / Bold, same size whichever is on
-    thumbs = {"photos": [], "chips": {}}                         # small copies for the live previews
+    thumbs = {"photos": [], "chips": {}, "sel": 0}               # small copies for the live previews; sel = photo the looks show
 
     def _jpeg(im):
         import io
@@ -80,12 +80,37 @@ async def main(page: ft.Page):
     def draw_bank():
         name, k = state["opts"].filter_name, filter_strength.value / 100
         tiles = []
-        for t in thumbs["photos"]:
+        for i, t in enumerate(thumbs["photos"]):
             src = _jpeg(filters.apply(t, name, k)) if name != filters.DEFAULT else _jpeg(t)
+            on = i == thumbs["sel"] and len(thumbs["photos"]) > 1
             tiles.append(ft.Container(ft.Image(src=src, fit=ft.BoxFit.COVER, gapless_playback=True),
-                                      col={"xs": 3}, aspect_ratio=1, border_radius=10,
-                                      clip_behavior=ft.ClipBehavior.HARD_EDGE))
+                                      col={"xs": 3}, aspect_ratio=1, border_radius=12, padding=3,
+                                      border=ft.Border.all(3, CYAN if on else "transparent"),
+                                      clip_behavior=ft.ClipBehavior.HARD_EDGE, data=i,
+                                      on_click=lambda e, i=i: select_photo(i)))
         bank.controls = tiles
+
+    def make_chips():
+        """Every look shown on the selected photo."""
+        ts = thumbs["photos"]
+        thumbs["chips"] = {}
+        if not ts:
+            return
+        c = ts[min(thumbs["sel"], len(ts) - 1)].copy(); c.thumbnail((160, 160))
+        w, h = c.size; m = min(w, h)
+        c = c.crop(((w - m) // 2, (h - m) // 2, (w - m) // 2 + m, (h - m) // 2 + m))
+        thumbs["chips"] = {nm: _jpeg(filters.apply(c, nm, 0.7) if nm != filters.DEFAULT else c) for nm in looks}
+
+    def select_photo(i):
+        thumbs["sel"] = i
+
+        def work():
+            make_chips(); draw_bank(); draw_chips()
+
+        async def go():
+            await asyncio.to_thread(work)
+            page.update()
+        page.run_task(go)
 
     async def refresh_previews():
         await asyncio.to_thread(draw_bank)
@@ -144,13 +169,8 @@ async def main(page: ft.Page):
                 except Exception:
                     pass
             thumbs["photos"] = ts
-            thumbs["chips"] = {}
-            if ts:
-                c = ts[0].copy(); c.thumbnail((160, 160))
-                w, h = c.size; m = min(w, h)
-                c = c.crop(((w - m) // 2, (h - m) // 2, (w - m) // 2 + m, (h - m) // 2 + m))
-                thumbs["chips"] = {nm: _jpeg(filters.apply(c, nm, 0.7) if nm != filters.DEFAULT else c) for nm in looks}
-            draw_bank(); draw_chips()
+            thumbs["sel"] = 0
+            make_chips(); draw_bank(); draw_chips()
 
         await asyncio.to_thread(load)
         page.update()
@@ -165,7 +185,7 @@ async def main(page: ft.Page):
                              auto_sw]), bgcolor=PANEL, border_radius=20, padding=16,
                      border=ft.Border.all(2, VIOLET)),
         ft.Text("Filter look (optional)", size=17, weight=ft.FontWeight.W_600, color=TXT),
-        ft.Text("Goes on top after the polish. Your photos above show the look you pick.", color=SUB, size=13),
+        ft.Text("Goes on top after the polish. Tap a photo above to see every look on it.", color=SUB, size=13),
         filter_row,
         ft.Row([look_label, filter_strength], spacing=8),
         ft.Text("Polish strength", color=TXT, size=15, weight=ft.FontWeight.W_600),

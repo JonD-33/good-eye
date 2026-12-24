@@ -152,4 +152,10 @@ def test_home_filter_preview_and_button_stay_put(tmp_path, monkeypatch):
         widths = [c.border.top.width for c in looks.controls]
         assert len(set(widths)) == 1                                         # same border on every look
         assert home.controls[-2] is button                                  # still there
+        first_chip = looks.controls[2].content.controls[0].content.src
+        assert bank.controls[0].border.top.color != "transparent"           # the first photo starts selected
+        bank.controls[2].on_click(None)                                      # tap the third photo
+        await asyncio.sleep(0.5)
+        assert bank.controls[2].border.top.color != "transparent" and bank.controls[0].border.top.color == "transparent"
+        assert looks.controls[2].content.controls[0].content.src != first_chip   # the looks now show that photo
     asyncio.run(go())
