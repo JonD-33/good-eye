@@ -84,6 +84,7 @@ class CardCircle:
                                width=self.cw, height=self.ch,
                                animate_position=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT),
                                animate_scale=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT),
+                               animate_opacity=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT),
                                on_click=lambda e, i=i: self.tap(i))
             self.faces.append(face); self.backs.append(back); self.boxes.append(box); self.dims.append(dim)
         self.glow = ft.Container(width=self.cw * 1.1, height=self.ch * 1.05, left=self.cx - self.cw * 0.55,
@@ -112,9 +113,13 @@ class CardCircle:
     # ---------- placing the cards on the ring ----------
     def layout(self, first=False):
         order = []
+        slots = max(self.n, 7)          # any number of cards: the ring always shows 7 places, the rest wait out of sight
         for i, box in enumerate(self.boxes):
-            a = (i - self.pos) * 2 * math.pi / self.n
+            dd = (i - self.pos + self.n / 2) % self.n - self.n / 2
+            a = dd * 2 * math.pi / slots
             z = math.cos(a)
+            box.opacity = 0 if abs(dd) > 3.4 else 1
+            box.visible = abs(dd) <= 4.5
             x = self.cx + math.sin(a) * self.R * (1.0 if z > 0 else 1.0 + 0.12 * (-z))
             y = self.cy - (1 - z) * self.lift
             sc = 0.38 + 0.62 * ((z + 1) / 2) ** 2
@@ -133,8 +138,11 @@ class CardCircle:
         c = self.cards[front]
         col = self.tc.get(c.tier, "#7C5CFF") if self.st.rarities else "#7C5CFF"
         self.glow.shadow = ft.BoxShadow(blur_radius=90, spread_radius=10, color=ft.Colors.with_opacity(0.45, col))
-        self.dots.controls = [ft.Container(width=22 if k == front else 10, height=5,
-                                           bgcolor="#26C6FA" if k == front else "#3C4054") for k in range(self.n)]
+        if self.n <= 12:
+            self.dots.controls = [ft.Container(width=22 if k == front else 10, height=5,
+                                               bgcolor="#26C6FA" if k == front else "#3C4054") for k in range(self.n)]
+        else:                           # too many for dots: say where you are instead
+            self.dots.controls = [ft.Text(f"{front + 1} of {self.n}", color=SUB, size=13)]
 
     def front(self):
         return round(self.pos) % self.n
