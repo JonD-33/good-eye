@@ -38,8 +38,8 @@ def _lens_ring(px):
     return _RING.resize((px, px), Image.LANCZOS)
 
 
-def camera(w=1000, h=900, with_center=False):
-    W, H = w * SS, h * SS; s = SS * 1.0
+def camera(w=1000, h=900, with_center=False, k=1.0):
+    W, H = int(w * SS), int(h * SS); s = SS * k
     im = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     cx, cy = W // 2, int(H * .40)
     L, R, T, B = cx - 340 * s, cx + 340 * s, cy - 165 * s, cy + 235 * s
@@ -179,5 +179,5 @@ def camera(w=1000, h=900, with_center=False):
     g.arc([gx - gr * .82, gy - gr * .82, gx + gr * .82, gy + gr * .82], 195, 250, fill=(255, 255, 255, 120), width=max(2, int(gr / 28)))
     g.arc([gx - gr * .58, gy - gr * .58, gx + gr * .58, gy + gr * .58], 20, 70, fill=(180, 160, 255, 90), width=max(2, int(gr / 36)))
     im.alpha_composite(gl.filter(ImageFilter.GaussianBlur(1 * s)))
-    out = im.resize((w, h), Image.LANCZOS)
+    out = im.resize((int(w), int(h)), Image.LANCZOS)
     return (out, (gx / SS, gy / SS)) if with_center else out

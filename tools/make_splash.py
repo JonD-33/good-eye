@@ -3,17 +3,18 @@
 spark -> cartoon burst -> logo zooms forward as a 3D puck and spins once -> settles.
 Run: python tools/make_splash.py  (writes assets/splash.webp and a small preview GIF)
 """
-import math, sys
+import math, os, sys
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGO = ROOT / "tools" / "splash_logo.png"   # logo with the camera lens reflections (tools: see splash_camera.py)
-W, H, FPS, SECS = 540, 1170, 25, 3.6
+K = float(os.environ.get("SPLASH_SCALE", "2"))   # 2 = HD (1080 x 2340), 1 = small preview size
+W, H, FPS, SECS = int(540 * K), int(1170 * K), 25, 3.6
 N = int(FPS * SECS)
-D = 400                      # logo diameter when settled
-THICK = 34                   # puck thickness in px at full size
+D = int(400 * K)             # logo diameter when settled
+THICK = 34 * K               # puck thickness in px at full size
 logo_full = Image.open(LOGO).convert("RGBA").resize((D, D), Image.LANCZOS)
 
 
@@ -67,7 +68,7 @@ def puck(scale, angle):
         for k in range(1, steps, 3):
             x = int(round(x0 + off * k / steps))
             rd.arc([x, 0, x + fw - 1, d - 1], 95 if off > 0 else -85, 265 if off > 0 else 85,
-                   fill=(170, 175, 230, 110), width=1)
+                   fill=(170, 175, 230, 110), width=max(1, int(K)))
     fx = int(round(pad + off / 2))     # the face nearest the viewer
     if c >= 0:
         face = logo_full.resize((fw, d), Image.LANCZOS)
@@ -92,7 +93,7 @@ def camera(scale):
     Drawn once at full size, then scaled for each frame. Returns the image and the lens centre."""
     global _CAM
     if _CAM is None:
-        _CAM = _detailed_camera(940, 1000, with_center=True)
+        _CAM = _detailed_camera(940 * K, 1000 * K, with_center=True, k=K)
     big, (gx, gy) = _CAM
     k = 0.62 * scale            # body about as wide as the old drawing
     im = big.resize((max(1, int(big.width * k)), max(1, int(big.height * k))), Image.LANCZOS)
@@ -139,12 +140,12 @@ def frame(i):
     # 2. flash from the lens
     if 0.55 < t < 1.0:
         k = (t - 0.55) / 0.45
-        r = 10 + 110 * math.sin(math.pi * k)
+        r = (10 + 110 * math.sin(math.pi * k)) * K
         star(d, cx, cy, r, r * .16, (255, 250, 230, 255)); star(d, cx, cy, r * .5, r * .1, (255, 255, 255, 255))
     # 3. cartoon burst out of the lens: jagged comic shape plus a ring of symbols
     if 0.7 < t < 1.75:
         k = (t - 0.7) / 1.05
-        R = 40 + 360 * (1 - (1 - k) ** 2)
+        R = (40 + 360 * (1 - (1 - k) ** 2)) * K
         al = int(255 * (1 - k) ** 0.8)
         layer = Image.new("RGBA", (W, H), (0, 0, 0, 0)); ld = ImageDraw.Draw(layer)
         pts = []
@@ -152,18 +153,18 @@ def frame(i):
             a = j * 2 * math.pi / 28
             rr = R * (0.62 if j % 2 else 0.45)
             pts.append((cx + math.cos(a) * rr, cy + math.sin(a) * rr))
-        ld.polygon(pts, fill=(255, 214, 90, al // 3), outline=(255, 255, 255, al), width=4)
+        ld.polygon(pts, fill=(255, 214, 90, al // 3), outline=(255, 255, 255, al), width=int(4 * K))
         cols = [(255, 214, 90), (140, 210, 255), (255, 255, 255), (200, 160, 255), (120, 240, 200)]
         for ring, (rf, n, size) in enumerate([(1.0, 18, 16), (0.78, 14, 12), (1.18, 10, 10)]):
             for j in range(n):
                 a = j * 2 * math.pi / n + ring * 0.35 + k * (0.6 if ring % 2 else -0.6)
                 x, y = cx + math.cos(a) * R * rf, cy + math.sin(a) * R * rf
                 kind = SYMBOLS[(j + ring * 3) % len(SYMBOLS)]
-                symbol(ld, kind, x, y, size * (1.2 - 0.5 * k) * 1.6, cols[(j + ring) % len(cols)] + (al,))
+                symbol(ld, kind, x, y, size * (1.2 - 0.5 * k) * 1.6 * K, cols[(j + ring) % len(cols)] + (al,))
         for j in range(24):     # speed lines
             a = j * 2 * math.pi / 24 + 0.13
             ld.line([(cx + math.cos(a) * R * .3, cy + math.sin(a) * R * .3),
-                     (cx + math.cos(a) * R * .55, cy + math.sin(a) * R * .55)], fill=(255, 255, 255, al // 2), width=3)
+                     (cx + math.cos(a) * R * .55, cy + math.sin(a) * R * .55)], fill=(255, 255, 255, al // 2), width=int(3 * K))
         im.alpha_composite(layer)
     # 4. the puck comes out of the burst, then one clean spin around its centre
     if t > 1.0:
@@ -174,7 +175,7 @@ def frame(i):
         g = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         gr = D * scale * 0.62
         ImageDraw.Draw(g).ellipse([cx - gr, cy - gr, cx + gr, cy + gr], fill=(124, 92, 255, 120))
-        im.alpha_composite(g.filter(ImageFilter.GaussianBlur(40)))
+        im.alpha_composite(g.filter(ImageFilter.GaussianBlur(40 * K)))
         im.alpha_composite(p, (cx - p.width // 2, cy - p.height // 2))
     return im.convert("RGB")
 
@@ -185,7 +186,7 @@ def main():
     out = ROOT / "assets" / "splash.webp"
     frames[0].save(out, save_all=True, append_images=frames[1:], duration=durs, loop=1, quality=82, method=4)
     if len(sys.argv) > 1:   # optional preview GIF path
-        small = [f.resize((270, 585), Image.LANCZOS).convert("P", palette=Image.ADAPTIVE, colors=200) for f in frames]
+        small = [f.resize((360, 780), Image.LANCZOS).convert("P", palette=Image.ADAPTIVE, colors=200) for f in frames]
         small[0].save(sys.argv[1], save_all=True, append_images=small[1:], duration=durs, loop=0, optimize=True)
     print(out, out.stat().st_size)
 
