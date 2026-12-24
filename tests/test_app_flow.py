@@ -48,7 +48,7 @@ def test_main_flow(tmp_path, monkeypatch):
         page.views[-1].controls[0].controls[0].on_click(None)   # back to the card
         page.views[-1].controls[0].controls[0].on_click(None)   # back to the circle
         assert page.views == []
-        await body.content.controls[1].on_click(None) if asyncio.iscoroutinefunction(body.content.controls[1].on_click) else body.content.controls[1].on_click(None)
+        body.content.controls[-1].on_click(None)              # See the summary
         assert body.content.controls[0].value == "Summary"
         for i, title in ((1, "My collection"), (2, "Settings")):
             page.navigation_bar.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=i)))
@@ -79,3 +79,38 @@ def test_circle_holds_the_whole_batch():
         for _ in range(n + 1):
             circ.turn(1)
         assert circ.front() == (n + 1) % n
+
+
+def test_big_pick_in_groups_of_ten(tmp_path, monkeypatch):
+    """More than 10 photos: the first 10 show as a circle while the rest polish behind it."""
+    import main as app
+    paths = []
+    for i in range(13):
+        p = tmp_path / f"g{i}.jpg"; scene(sx=.2 + .045 * i, sy=.25 + .03 * (i % 5), tilt=i % 4).resize((240, 160)).save(p); paths.append(str(p))
+
+    async def fake_pick(self, **kw):
+        return [types.SimpleNamespace(path=x) for x in paths]
+    monkeypatch.setattr(ft.FilePicker, "pick_files", fake_pick)
+    monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("GOODEYE_SPLASH_SECONDS", "0")
+    from goodeye import collection
+    st = collection.load(); st.settings.blink_blur_check = False; collection.save(st)
+
+    async def go():
+        page = FakePage(); await app.main(page)
+        body = page.controls[0].content
+        await body.content.controls[-2].on_click(None)          # Polish photos (picks 13)
+        col = body.content
+        stack = col.controls[0].controls[2].content
+        assert len([b for b in stack.controls if str(getattr(b, "key", "")).startswith("card")]) == 10
+        for _ in range(200):                                     # let the last 3 finish behind the circle
+            await asyncio.sleep(0.05)
+            if isinstance(col.controls[1].content, ft.OutlinedButton):
+                break
+        nxt = col.controls[1].content
+        assert nxt.content == "See the next 3 cards"
+        nxt.on_click(None)
+        stack2 = body.content.controls[0].controls[2].content
+        assert len([b for b in stack2.controls if str(getattr(b, "key", "")).startswith("card")]) == 3
+        assert len(collection.load().cards) == 13
+    asyncio.run(go())

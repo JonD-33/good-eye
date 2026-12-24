@@ -10,8 +10,15 @@ BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
 VIOLET = "#7C5CFF"; CYAN = "#26C6FA"
 TIER_COLOR = {"Quartz": "#F5F5FA", "Sapphire": "#5055EB", "Emerald": "#19AF5F",
               "Ruby": "#F03250", "Diamond": "#FFFFFF", "Masterpiece": "#FFFFFF"}
-MAX_PHOTOS = 10   # one batch: keeps the wait short on a phone
+GROUP = 10         # cards per circle; bigger picks are polished in groups of 10
+MAX_PHOTOS = 50    # most photos in one pick
+SECS_PER_PHOTO = 1.5   # rough phone estimate for the time note
 GRAD = ft.LinearGradient(begin=ft.Alignment(-1, 0), end=ft.Alignment(1, 0), colors=[VIOLET, CYAN])
+
+
+def _say_time(secs):
+    secs = int(round(secs / 5) * 5) or 5
+    return f"{secs} seconds" if secs < 90 else f"{round(secs / 60)} minutes"
 
 
 def big_button(text, on_click, sub=None):
@@ -68,8 +75,12 @@ async def main(page: ft.Page):
         state["paths"] = chosen[:MAX_PHOTOS]
         n = len(state["paths"])
         count.value = f"{n} photo{'s' if n != 1 else ''} to polish"
+        if n > GROUP:
+            total = n * SECS_PER_PHOTO; first = GROUP * SECS_PER_PHOTO
+            count.value += (f". They're polished in groups of {GROUP}, about {_say_time(total)} in all. "
+                            f"Your first {GROUP} cards show in about {_say_time(first)}, and the rest keep going while you look.")
         if len(chosen) > MAX_PHOTOS:
-            count.value += f" (Good Eye polishes up to {MAX_PHOTOS} at a time, so it took the first {MAX_PHOTOS})"
+            count.value += f" Good Eye takes up to {MAX_PHOTOS} at a time, so it kept the first {MAX_PHOTOS}."
         bank.controls = [ft.Image(src=p, fit=ft.BoxFit.COVER, border_radius=10) for p in state["paths"][:12]]
         page.update()
 
@@ -105,13 +116,19 @@ async def main(page: ft.Page):
         if page.views:
             page.views.pop(); page.update()
 
-    def show_circle():
-        cards = [c for c in state["cards"] if c.skipped is None]
+    def show_circle(k=0):
+        state["group_i"] = k
+        groups = state.get("groups") or [state["cards"]]
+        cards = [c for c in groups[k] if c.skipped is None]
         if not cards:
+            if k + 1 < len(groups):
+                show_circle(k + 1); return
             show(summary_view()); return
         circ = CardCircle(page, cards, store.settings, TIER_COLOR, open_photo, lambda: show(summary_view()))
         state["circle"] = circ
-        show(ft.Column([circ.view, big_button("See the summary", lambda e: show(summary_view()))], expand=True))
+        refresh_status()
+        show(ft.Column([circ.view, status_box, big_button("See the summary", lambda e: show(summary_view()))],
+                       expand=True))
         circ.start()
 
     # ---------- summary ----------
@@ -123,6 +140,8 @@ async def main(page: ft.Page):
         return ft.Column([ft.Text("Summary", size=24, weight=ft.FontWeight.BOLD, color=TXT),
                           ft.Text(f"{s['polished']} polished, {s['skipped']} near-same shots left as they were", color=SUB),
                           ft.Text(f"Average score change: +{s['average_gain']}", color=TXT),
+                          *([ft.Text("Your other photos are still being polished. Their cards join your collection when they're done.",
+                                     color=SUB, size=13)] if state.get("waiting", 0) > 0 else []),
                           *[ft.Text(f"Unlocked: {u}", color="#FFC440", weight=ft.FontWeight.BOLD)
                             for u in state["news"].get("unlocked", []) if store.settings.rarities],
                           ft.Container(ft.Column(rows), bgcolor=PANEL, border_radius=18, padding=16),
@@ -152,14 +171,60 @@ async def main(page: ft.Page):
         def prog(i, n, card):
             ring.value = i / n; working_text.value = f"{i} of {n}"
             loop.call_soon_threadsafe(page.update)
-        state["cards"] = await asyncio.to_thread(session.run, state["paths"], o, prog)
+        paths = state["paths"]
+        chunks = [paths[k:k + GROUP] for k in range(0, len(paths), GROUP)]
+        state["groups"] = []; state["cards"] = []; state["news"] = {"unlocked": []}
+        state["waiting"] = len(chunks) - 1
+        first = await asyncio.to_thread(session.run, chunks[0], o, prog)
+        add_group(first)
         state["i"] = 0
-        state["news"] = collection.add_cards(store, state["cards"]); collection.save(store)
+        if len(chunks) > 1:
+            state["bg"] = asyncio.create_task(polish_rest(chunks[1:], o))
         if not store.settings.card_reveal:
             show(plain_view()); return
         if state["news"].get("first_masterpiece") and store.settings.rarities:
             show(masterpiece_view()); return
-        show_circle()
+        show_circle(0)
+
+    def add_group(cards):
+        state["groups"].append(cards); state["cards"].extend(cards)
+        news = collection.add_cards(store, cards); collection.save(store)
+        state["news"]["unlocked"] = state["news"].get("unlocked", []) + news.get("unlocked", [])
+        if news.get("first_masterpiece"):
+            state["news"]["first_masterpiece"] = True
+
+    async def polish_rest(chunks, o):
+        """The groups after the first, polished one by one while the first circle is on screen."""
+        loop = asyncio.get_running_loop()
+        for chunk in chunks:
+            def prog(i, n, card, n_=len(chunk)):
+                state["bg_progress"] = (i, n_)
+                loop.call_soon_threadsafe(refresh_status)
+            cards = await asyncio.to_thread(session.run, chunk, o, prog)
+            add_group(cards); state["waiting"] -= 1; state["bg_progress"] = None
+            refresh_status()
+
+    status_box = ft.Container()
+
+    def refresh_status():
+        """The line under the circle about the next group: still polishing, or ready to open."""
+        k = state.get("group_i", 0)
+        ready = len(state.get("groups", []))
+        if k + 1 < ready:
+            n = len([c for c in state["groups"][k + 1] if c.skipped is None])
+            status_box.content = ft.OutlinedButton(f"See the next {n} card{'s' if n != 1 else ''}",
+                                                   icon=ft.Icons.STYLE, on_click=lambda e: show_circle(k + 1))
+        elif state.get("waiting", 0) > 0:
+            i, n = state.get("bg_progress") or (0, GROUP)
+            status_box.content = ft.Row([ft.ProgressRing(width=16, height=16, stroke_width=2, color=CYAN),
+                                         ft.Text(f"Polishing your next photos, {i} of {n}", color=SUB, size=13)],
+                                        alignment=ft.MainAxisAlignment.CENTER, spacing=8)
+        else:
+            status_box.content = None
+        try:
+            page.update()
+        except Exception:
+            pass
 
     def plain_view():
         done = [c for c in state["cards"] if c.skipped is None]
@@ -175,7 +240,7 @@ async def main(page: ft.Page):
                           ft.Text("Masterpiece", size=44, weight=ft.FontWeight.BOLD, color="white"),
                           stars(6),
                           ft.Text("The top rating in Good Eye: 6 stars.", color=TXT),
-                          big_button("See your cards", lambda e: show_circle())],
+                          big_button("See your cards", lambda e: show_circle(0))],
                          horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=16)
 
     # ---------- collection ----------
