@@ -2,7 +2,7 @@
 from __future__ import annotations
 import asyncio
 import flet as ft
-from goodeye import session, filters, rarity, polish
+from goodeye import session, filters, rarity, polish, collection
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
 VIOLET = "#7C5CFF"; CYAN = "#26C6FA"
@@ -29,7 +29,8 @@ async def main(page: ft.Page):
     page.bgcolor = BG
     page.padding = 16
     page.theme_mode = ft.ThemeMode.DARK
-    state = {"paths": [], "opts": session.Options(), "cards": [], "i": 0}
+    store = collection.load()
+    state = {"paths": [], "opts": session.Options(), "cards": [], "i": 0, "news": {}}
     picker = ft.FilePicker()
     page.services.append(picker)
 
@@ -103,17 +104,29 @@ async def main(page: ft.Page):
         if not cards:
             show(summary_view()); return
         c = cards[state["i"]]
-        color = TIER_COLOR[c.tier]
+        st = store.settings
+        color = TIER_COLOR[c.tier] if st.rarities else SUB
+        head = (ft.Row([ft.Text(c.tier.upper(), color=color, size=22, weight=ft.FontWeight.BOLD), stars(c.stars)],
+                       alignment=ft.MainAxisAlignment.SPACE_BETWEEN) if st.rarities else ft.Text(c.source.name, color=SUB))
+        extra = []
+        if c.golden_hour:
+            extra.append(ft.Container(ft.Text("Golden hour", color="#FFC440", size=13, weight=ft.FontWeight.W_600),
+                                      bgcolor="#14100A", border_radius=14, padding=ft.Padding.symmetric(4, 10)))
+        if st.shooting_tips and c.tip:
+            extra.append(ft.Container(ft.Column([ft.Text("Idea for next time, if you like", color=TXT, size=13,
+                                                         weight=ft.FontWeight.W_600),
+                                                 ft.Text(c.tip, color=SUB, size=13)], spacing=2),
+                                      bgcolor="#222434", border_radius=14, padding=10))
         card_box.content = ft.Container(
             ft.Column([
-                ft.Row([ft.Text(c.tier.upper(), color=color, size=22, weight=ft.FontWeight.BOLD), stars(c.stars)],
-                       alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+                head,
                 ft.Container(ft.Image(src=str(c.output), fit=ft.BoxFit.COVER, border_radius=14),
                              on_click=lambda e, p=c.output: open_photo(p), height=300),
                 ft.Text("Tap photo to open", color=SUB, size=12),
                 ft.Row([ft.Text(str(c.after), size=40, weight=ft.FontWeight.BOLD, color=TXT),
                         ft.Text(f"score  (+{c.after - c.before} from {c.before})", color=SUB)]),
                 ft.Column([ft.Text(f"• {what}: {why}", color=TXT, size=13) for what, why in c.changes[:4]]),
+                *extra,
             ], spacing=10),
             bgcolor=PANEL, border_radius=26, padding=18, border=ft.Border.all(4, color))
         nav.controls[1].value = f"{state['i'] + 1} of {len(cards)}"
@@ -141,6 +154,8 @@ async def main(page: ft.Page):
         return ft.Column([ft.Text("Summary", size=24, weight=ft.FontWeight.BOLD, color=TXT),
                           ft.Text(f"{s['polished']} polished, {s['skipped']} near-same shots left as they were", color=SUB),
                           ft.Text(f"Average score change: +{s['average_gain']}", color=TXT),
+                          *[ft.Text(f"Unlocked: {u}", color="#FFC440", weight=ft.FontWeight.BOLD)
+                            for u in state["news"].get("unlocked", []) if store.settings.rarities],
                           ft.Container(ft.Column(rows), bgcolor=PANEL, border_radius=18, padding=16),
                           ft.Text("Polished copies are in a new \"Polished\" folder. Originals are untouched.", color=SUB, size=12),
                           big_button("Polish more photos", lambda e: show(home_screen()))], spacing=14)
@@ -157,6 +172,9 @@ async def main(page: ft.Page):
             if not state["paths"]:
                 return
         o = state["opts"]; o.auto = auto_sw.value
+        st = store.settings
+        o.blink_blur_check, o.golden_hour_check = st.blink_blur_check, st.golden_hour_check
+        o.home_lat, o.home_lon = st.home_lat, st.home_lon
         o.settings = polish.Settings(strength=list(strength.selected)[0])
         o.filter_strength = filter_strength.value / 100
         show(working)
@@ -167,12 +185,95 @@ async def main(page: ft.Page):
             loop.call_soon_threadsafe(page.update)
         state["cards"] = await asyncio.to_thread(session.run, state["paths"], o, prog)
         state["i"] = 0
+        state["news"] = collection.add_cards(store, state["cards"]); collection.save(store)
+        if not store.settings.card_reveal:
+            show(plain_view()); return
+        if state["news"].get("first_masterpiece") and store.settings.rarities:
+            show(masterpiece_view()); return
         show(reveal); show_card()
+
+    def plain_view():
+        done = [c for c in state["cards"] if c.skipped is None]
+        grid = ft.GridView(runs_count=3, spacing=6, run_spacing=6, expand=True, controls=[
+            ft.Container(ft.Image(src=str(c.output), fit=ft.BoxFit.COVER, border_radius=8),
+                         on_click=lambda e, p=c.output: open_photo(p)) for c in done])
+        return ft.Column([ft.Text(f"{len(done)} photos polished", size=22, weight=ft.FontWeight.BOLD, color=TXT),
+                          grid, big_button("See the summary", lambda e: show(summary_view()))], expand=True)
+
+    def masterpiece_view():
+        return ft.Column([ft.Container(height=60),
+                          ft.Text("Secret rating found", color="#E1D7FF", size=18),
+                          ft.Text("Masterpiece", size=44, weight=ft.FontWeight.BOLD, color="white"),
+                          stars(6),
+                          ft.Text("The top rating in Good Eye: 6 stars.", color=TXT),
+                          big_button("See your cards", lambda e: (show(reveal), show_card()))],
+                         horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=16)
+
+    # ---------- collection ----------
+    def collection_view():
+        n = collection.counts(store)
+        tiles = []
+        for t in reversed(rarity.TIERS):
+            hidden = t == rarity.SECRET and n[t] == 0
+            tiles.append(ft.Container(ft.Column([
+                ft.Text("?" if hidden else str(n[t]), size=22, weight=ft.FontWeight.BOLD, color=TXT),
+                ft.Text("???" if hidden else t, size=11, color=SUB if hidden else TIER_COLOR[t])],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
+                bgcolor=PANEL, border_radius=14, padding=8, expand=True))
+        nxt = collection.next_unlock(store)
+        unlock = ([ft.Container(ft.Column([
+            ft.Text("Next unlock", color=SUB, size=12),
+            ft.Row([ft.Text(nxt[0], color=TXT, weight=ft.FontWeight.BOLD), ft.Text(f"{nxt[3]} of {nxt[2]} {nxt[1]}", color="#FFC440")],
+                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            ft.ProgressBar(value=min(1, nxt[3] / nxt[2]), color=TIER_COLOR[nxt[1]], bgcolor="#2C2F40")]),
+            bgcolor=PANEL, border_radius=16, padding=14)] if nxt else [])
+        grid = ft.GridView(runs_count=3, spacing=8, run_spacing=8, child_aspect_ratio=0.72, expand=True, controls=[
+            ft.Container(ft.Column([ft.Text(c["tier"].upper(), size=10, color=TIER_COLOR[c["tier"]], weight=ft.FontWeight.BOLD),
+                                    ft.Image(src=c["path"], fit=ft.BoxFit.COVER, border_radius=8, height=90),
+                                    ft.Text(str(c["score"]), color=TXT, weight=ft.FontWeight.BOLD)], spacing=4),
+                         border=ft.Border.all(3, TIER_COLOR[c["tier"]]), border_radius=12, padding=6, bgcolor=PANEL,
+                         on_click=lambda e, p=c["path"]: open_photo(p))
+            for c in reversed(store.cards)])
+        if not store.settings.rarities:
+            return ft.Column([ft.Text("My collection", size=24, weight=ft.FontWeight.BOLD, color=TXT),
+                              ft.Text("Rarities and collecting are off in Settings.", color=SUB)])
+        return ft.Column([ft.Text("My collection", size=24, weight=ft.FontWeight.BOLD, color=TXT),
+                          ft.Row(tiles, spacing=6), *unlock, grid], expand=True, spacing=12)
+
+    # ---------- settings ----------
+    def settings_view():
+        st = store.settings
+        def sw(label, attr, sub=None):
+            def changed(e):
+                setattr(st, attr, e.control.value); collection.save(store)
+            col = [ft.Text(label, color=TXT, size=16)]
+            if sub:
+                col.append(ft.Text(sub, color=SUB, size=12))
+            return ft.Row([ft.Column(col, expand=True, spacing=2),
+                           ft.Switch(value=getattr(st, attr), active_color=VIOLET, on_change=changed)])
+        return ft.Column(scroll=ft.ScrollMode.AUTO, spacing=14, controls=[
+            ft.Text("Settings", size=24, weight=ft.FontWeight.BOLD, color=TXT),
+            ft.Text("Cards", color=TXT, size=18, weight=ft.FontWeight.W_600),
+            sw("Card reveal", "card_reveal", "Turn it off for a plain grid of photos."),
+            sw("Rarities and collecting", "rarities", "Turn it off to hide tiers and unlocks. Every filter stays available."),
+            ft.Text("Photos", color=TXT, size=18, weight=ft.FontWeight.W_600),
+            sw("Shooting tips", "shooting_tips", "Off unless you turn it on. Only a tip, nothing to keep up with."),
+            sw("Blink and blur check", "blink_blur_check", "Keeps the sharpest of near-same shots."),
+            sw("Golden hour check", "golden_hour_check", "Uses the photo's own time and place, worked out on your phone."),
+            ft.Text("Saved and shared photos are always plain photos, never cards.", color=SUB, size=12)])
+
+    def nav_change(e):
+        i = e.control.selected_index
+        show([home_screen, collection_view, settings_view][i]())
 
     def home_screen():
         return ft.Column([home, big_button("Polish photos", start, "Your originals stay untouched")],
                          expand=True, spacing=10)
 
+    page.navigation_bar = ft.NavigationBar(bgcolor=PANEL, on_change=nav_change, destinations=[
+        ft.NavigationBarDestination(icon=ft.Icons.AUTO_FIX_HIGH, label="Polish"),
+        ft.NavigationBarDestination(icon=ft.Icons.STYLE, label="Collection"),
+        ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="Settings")])
     page.add(ft.SafeArea(body, expand=True))
     show(home_screen())
 

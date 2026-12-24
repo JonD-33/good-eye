@@ -22,6 +22,7 @@ def test_main_flow(tmp_path, monkeypatch):
     async def fake_pick(self, **kw):
         return [types.SimpleNamespace(path=x) for x in paths]
     monkeypatch.setattr(ft.FilePicker, "pick_files", fake_pick)
+    monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(tmp_path / "data"))
 
     async def go():
         page = FakePage(); await app.main(page)
@@ -35,5 +36,15 @@ def test_main_flow(tmp_path, monkeypatch):
         assert len(page.views) == 1
         nav.controls[2].on_click(None); nav.controls[2].on_click(None)
         assert body.content.controls[0].value == "Summary"
+        for i, title in ((1, "My collection"), (2, "Settings")):
+            page.navigation_bar.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=i)))
+            assert body.content.controls[0].value == title
+        # card reveal off: a plain grid instead of cards
+        from goodeye import collection
+        st = collection.load(); st.settings.card_reveal = False; collection.save(st)
+        page2 = FakePage(); await app.main(page2)
+        b2 = page2.controls[0].content
+        await b2.content.controls[1].on_click(None)
+        assert b2.content.controls[0].value.endswith("photos polished")
     asyncio.run(go())
     assert len(list((tmp_path / "Polished").iterdir())) == 2

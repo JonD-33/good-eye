@@ -34,6 +34,19 @@ class Card:
     changes: list
     golden_hour: bool | None
     skipped: str | None = None        # why a photo was left out, e.g. "Blurry" in a burst
+    tip: str | None = None            # one idea for next time (shown only if shooting tips are on)
+
+
+def tip_for(r: metrics.Rating) -> str | None:
+    if abs(r.tilt) > 1:
+        return "Holding the phone level keeps the horizon straight."
+    if not r.on_thirds and not r.on_golden_ratio:
+        return "Placing the subject a third of the way in gives the photo more room."
+    if r.exposure < 60:
+        return "Facing a little away from bright light can even out the exposure."
+    if r.sharpness < 60:
+        return "Bracing your arms or leaning on something helps the photo stay sharp."
+    return None
 
 
 def run(paths: Iterable[str | Path], opts: Options | None = None,
@@ -73,7 +86,8 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
             changes = list(res.changes)
             if gh:
                 changes.append(("Golden hour light", "taken near sunrise or sunset, so it gets a light bonus"))
-            card = Card(p, out, before.score, max(after.score, before.score), t, rarity.STARS[t], changes, gh)
+            card = Card(p, out, before.score, max(after.score, before.score), t, rarity.STARS[t], changes, gh,
+                        tip=tip_for(before))
         cards.append(card)
         if progress:
             progress(i + 1, len(paths), card)
