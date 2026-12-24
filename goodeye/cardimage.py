@@ -41,7 +41,12 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     for i in range(int(16 * k)):
         t = i / (16 * k); c = int(150 + 100 * abs(0.5 - t) * 2)
         d.rectangle([i, i, W - 1 - i, H - 1 - i], outline=(c, c, min(255, c + 8)))
-    d.rectangle([16 * k, 16 * k, W - 16 * k, H - 16 * k], fill=PANEL)
+    import numpy as np                                # indigo inside, like the cards in the app
+    yy = np.linspace(0, 1, H)[:, None, None]
+    g = np.array([52, 36, 128]) * (1 - yy) + np.array([18, 14, 48]) * yy
+    inside = Image.fromarray(np.broadcast_to(g, (H, W, 3)).astype("uint8"))
+    m = Image.new("L", (W, H), 0); ImageDraw.Draw(m).rectangle([16 * k, 16 * k, W - 16 * k, H - 16 * k], fill=255)
+    im.paste(inside, (0, 0), m)
     col = TIER_RGB.get(tier, TXT)
     elite = tier in ("Diamond", "Masterpiece")
     x, y = 46 * k, 40 * k
@@ -52,13 +57,12 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     for s in range(STARS.get(tier, 1)):
         _star(d, x + tw + 30 * k + s * 34 * k, y + 24 * k, 14 * k, (255, 255, 255))
     py = int(100 * k)
-    d.rectangle([x - 7 * k, py - 7 * k, x + pw + 7 * k, py + phh + 7 * k], fill=col if not elite else (225, 220, 255))
-    im.paste(ph, (int(x), py))
+    im.paste(ph, (int(x), py))                          # the photo sits straight on the card
     cy = py + phh + 86 * k; r = 58 * k; cx = x + r
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(14, 15, 22), outline=col if not elite else (225, 220, 255),
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(16, 13, 40), outline=col if not elite else (225, 220, 255),
               width=int(9 * k))
     d.text((cx, cy), str(score), font=_f("b", int(50 * k)), fill=TXT, anchor="mm")
-    d.text((cx + r + 26 * k, cy - 22 * k), "score", font=_f("r", int(22 * k)), fill=SUB, anchor="lm")
+    d.text((cx + r + 26 * k, cy - 22 * k), "score", font=_f("r", int(22 * k)), fill=(190, 186, 225), anchor="lm")
     if before is not None and score > before:
         g = f"+{score - before} from {before}"; gw = d.textlength(g, font=_f("r", int(20 * k)))
         bx = cx + r + 22 * k
@@ -72,7 +76,7 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     if icon_path and os.path.exists(icon_path):
         ic = Image.open(icon_path).convert("RGBA").resize((int(30 * k), int(30 * k)), Image.LANCZOS)
         im.paste(ic, (int(mx - 38 * k), int(my - 15 * k)), ic)
-    d.text((mx, my), mark, font=_f("r", int(20 * k)), fill=SUB, anchor="lm")
+    d.text((mx, my), mark, font=_f("r", int(20 * k)), fill=(190, 186, 225), anchor="lm")
     return im
 
 

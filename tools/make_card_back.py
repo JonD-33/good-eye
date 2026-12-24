@@ -5,7 +5,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
-W, H = 640, 960          # 2:3, drawn at 2x then halved
+W, H = 1080, 1620        # 2:3, high definition (drawn larger, then scaled down)
 
 
 def silver_edge(im, bw):
@@ -27,7 +27,7 @@ def silver_edge(im, bw):
 def card_back():
     """Exactly the splash puck's back on the splash background, with the silver card edge."""
     import os, sys
-    os.environ.setdefault("SPLASH_SCALE", "2")
+    os.environ.setdefault("SPLASH_SCALE", "3")
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import make_splash as ms
     full = ms.bg(1.0)                                   # same purple background as the splash

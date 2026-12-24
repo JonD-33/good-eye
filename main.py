@@ -4,7 +4,7 @@ import asyncio
 import os
 import flet as ft
 from goodeye import session, filters, rarity, polish, collection
-from circle import CardCircle, tier_name, tier_frame, silver_frame, preview_of
+from circle import CardCircle, tier_name, silver_frame, preview_of, CARD_BG
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
 VIOLET = "#7C5CFF"; CYAN = "#26C6FA"
@@ -707,18 +707,16 @@ async def main(page: ft.Page):
             ft.ProgressBar(value=min(1, nxt[3] / nxt[2]), color=TIER_COLOR[nxt[1]], bgcolor="#2C2F40")]),
             bgcolor=PANEL, border_radius=16, padding=14)] if nxt else [])
         def mini_card(c):
-            """A small copy of the approved card: square corners, bold silver frame, the tier colour only
-            on the name and the thin outline round the photo."""
+            """A small copy of the approved card: square corners, bold silver frame, indigo inside,
+            the tier colour only on the name."""
             t = c["tier"]; col = TIER_COLOR[t]; k = 0.4
             head = ft.Row([tier_name(t, col, 10),
                            ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=8) for _ in range(rarity.STARS[t])],
                                   spacing=0)], spacing=3)
-            photo = tier_frame(t, col, k, ft.Container(image=ft.DecorationImage(src=preview_of(c["path"]),
-                                                                                  fit=ft.BoxFit.COVER), expand=True),
-                               padding=2, expand=True)
+            photo = ft.Container(image=ft.DecorationImage(src=preview_of(c["path"]), fit=ft.BoxFit.COVER), expand=True)
             face = ft.Container(ft.Column([head, photo,
                                            ft.Text(str(c["score"]), color=TXT, size=14, weight=ft.FontWeight.BOLD)],
-                                          spacing=4), bgcolor=PANEL, padding=6, expand=True)
+                                          spacing=4), gradient=CARD_BG, padding=6, expand=True)
             box = silver_frame(face, None, None, edge=4)
             box.expand = True
             box.on_click = lambda e, p=c["path"]: open_photo(p)

@@ -13,7 +13,7 @@ import tempfile
 import flet as ft
 from PIL import Image
 
-PREVIEW_PX = 1000     # cards show a small copy so a big batch stays light on phone memory
+PREVIEW_PX = 1440     # cards show a smaller copy, still sharp on a high definition screen, and light on memory
 
 
 def preview_of(path):
@@ -30,6 +30,8 @@ def preview_of(path):
     return out
 
 TXT = "#ECEEF5"; SUB = "#969CB2"; PANEL = "#151720"
+CARD_BG = ft.LinearGradient(begin=ft.Alignment(0, -1), end=ft.Alignment(0, 1),
+                            colors=["#342480", "#22195A", "#120E30"])          # the inside of every card: indigo
 SILVER = ["#8E929E", "#F4F5F8", "#A9ADB8", "#FFFFFF", "#7D818C", "#D9DCE3"]
 SPEED = 450   # ms for one turn
 PEARL = ["#FFFFFF", "#FFC4E4", "#C4FFE8", "#D6C6FF", "#BEEAFF", "#FFFFFF"]     # Diamond shimmer
@@ -103,15 +105,14 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
         inner_photo.content = ft.Container(ft.Text("Tap photo to open", color="white", size=12),
                                            bgcolor="#B30A0C14", padding=ft.Padding.symmetric(vertical=4, horizontal=10))
         inner_photo.alignment = ft.Alignment(1, 1); inner_photo.padding = 8
-    photo = tier_frame(tier, color, k, inner_photo, padding=5 * k)
-    photo.on_click = on_photo
+    photo = inner_photo                          # the photo sits straight on the card, no coloured outline
     ring = 84 * k                                # score in a ring of the tier colour, at the left
     score_ring = tier_frame(tier, color, k,
                             ft.Container(ft.Text(str(c.after), size=36 * k, weight=ft.FontWeight.BOLD, color=TXT),
-                                         bgcolor="#0E0F16", border_radius=ring, alignment=ft.Alignment(0, 0)),
+                                         bgcolor="#100D28", border_radius=ring, alignment=ft.Alignment(0, 0)),
                             width=ring, height=ring, border_radius=ring, padding=6 * k)
     score = ft.Row([score_ring,
-                    ft.Column([ft.Text("score", color=SUB, size=14 * k),
+                    ft.Column([ft.Text("score", color="#BEBAE1", size=14 * k),
                                ft.Container(ft.Text(f"+{c.after - c.before} from {c.before}", color="#5ADC8C", size=13 * k),
                                             bgcolor="#16462E", padding=ft.Padding.symmetric(vertical=4 * k, horizontal=10 * k))],
                               spacing=4 * k)],
@@ -145,7 +146,7 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
                                                for t in tips[:3]]], spacing=6),
                                   bgcolor="#222434", padding=10))
     inner = ft.Container(ft.Column([head, photo, score, *lines, *extra], spacing=8 * k, tight=True),
-                         bgcolor=PANEL, padding=14 * k)
+                         gradient=CARD_BG, padding=14 * k)
     return inner
 
 
