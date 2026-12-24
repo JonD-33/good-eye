@@ -118,10 +118,21 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
     if big and getattr(c, "golden_hour", None):
         extra.append(ft.Container(ft.Text("Golden hour", color="#FFC440", size=13, weight=ft.FontWeight.W_600),
                                   bgcolor="#14100A", padding=ft.Padding.symmetric(vertical=4, horizontal=10)))
-    if big and st.shooting_tips and getattr(c, "tip", None):
+    if big and getattr(c, "finds", None):        # what earned points
+        from goodeye.grading import POINTS as BONUS
+        chips = [ft.Container(ft.Text(f + (f"  +{BONUS[f]}" if f in BONUS else ""), size=12, color="#C8F5DA"),
+                              bgcolor="#173527", padding=ft.Padding.symmetric(vertical=3, horizontal=8))
+                 for f in c.finds]
+        extra.append(ft.Column([ft.Text("What scored well", color=TXT, size=13, weight=ft.FontWeight.W_600),
+                                ft.Row(chips, wrap=True, spacing=6, run_spacing=6)], spacing=6))
+    tips = getattr(c, "tips", None) or ([c.tip] if getattr(c, "tip", None) else [])
+    if big and st.shooting_tips and tips:
         extra.append(ft.Container(ft.Column([ft.Text("How to make it even better", color=TXT, size=13,
                                                      weight=ft.FontWeight.W_600),
-                                             ft.Text(c.tip, color=SUB, size=13)], spacing=2),
+                                             *[ft.Row([ft.Icon(ft.Icons.LIGHTBULB, color="#FFC440", size=16),
+                                                       ft.Text(t, color=SUB, size=13, expand=True)], spacing=6,
+                                                      vertical_alignment=ft.CrossAxisAlignment.START)
+                                               for t in tips[:3]]], spacing=6),
                                   bgcolor="#222434", padding=10))
     inner = ft.Container(ft.Column([head, photo, score, *lines, *extra], spacing=8 * k, tight=True),
                          bgcolor=PANEL, padding=14 * k)

@@ -35,20 +35,37 @@ class Card:
     golden_hour: bool | None
     skipped: str | None = None        # kept for old data; near-same shots are no longer left out
     tip: str | None = None            # one idea for next time (shown while shooting tips are on)
+    tips: list = field(default_factory=list)    # every idea, most useful first (the card shows the first)
+    finds: list = field(default_factory=list)   # what scored well: thirds, leading lines, golden hour...
     burst_size: int = 1               # how many near-same shots this one was taken with
     best_of_burst: bool = False       # the best of those near-same shots
 
 
-def tip_for(r: metrics.Rating) -> str | None:
+def tips_for(r: metrics.Rating) -> list[str]:
+    """Ideas for a better shot next time, most useful first."""
+    from .grading import TIPS
+    out = []
     if abs(r.tilt) > 1:
-        return "Holding the phone level keeps the horizon straight."
+        out.append("Holding the phone level keeps the horizon straight.")
+    for p in r.problems:
+        if p in TIPS and TIPS[p] not in out and p != "lines":
+            out.append(TIPS[p])
     if not r.on_thirds and not r.on_golden_ratio:
-        return "Placing the subject a third of the way in gives the photo more room."
+        out.append("Placing the subject a third of the way in, or on the golden ratio, gives the photo more room.")
     if r.exposure < 60:
-        return "Facing a little away from bright light can even out the exposure."
+        out.append("Facing a little away from bright light can even out the exposure.")
     if r.sharpness < 60:
-        return "Bracing your arms or leaning on something helps the photo stay sharp."
-    return None
+        out.append("Bracing your arms or leaning on something helps the photo stay sharp.")
+    if "lines" in r.problems:
+        out.append(TIPS["lines"])
+    if not r.golden_hour and "Blue hour light" not in r.finds:
+        out.append("The hour after sunrise or before sunset gives warm, soft golden hour light.")
+    return out
+
+
+def tip_for(r: metrics.Rating) -> str | None:
+    t = tips_for(r)
+    return t[0] if t else None
 
 
 def run(paths: Iterable[str | Path], opts: Options | None = None,
@@ -71,14 +88,20 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
         if lat is None and opts.home_lat is not None:
             lat, lon = opts.home_lat, opts.home_lon
         gh = sun.is_golden_hour(info.taken, lat, lon) if opts.golden_hour_check else None
-        before = metrics.rate(im, gh)
+        elev = None
+        if opts.golden_hour_check and info.taken is not None and lat is not None:
+            try:
+                elev = sun.sun_elevation(info.taken, lat, lon)
+            except Exception:
+                elev = None
+        before = metrics.rate(im, gh, elev)
         s = opts.settings if not opts.auto else polish.Settings(strength=opts.settings.strength,
                                                                  straighten=opts.settings.straighten)
         full = photoio.open_photo(p)
         res = polish.polish(full, s, preview=im)
         out_im = filters.apply(res.image, opts.filter_name, opts.filter_strength)
         small_after = res.image.copy(); small_after.thumbnail((1024, 1024))
-        after = metrics.rate(small_after, gh)        # filters change the look, not the score
+        after = metrics.rate(small_after, gh, elev)  # filters change the look, not the score
         t = rarity.tier(after)
         out_dir = opts.out_dir or (p.parent / "Polished")
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -90,7 +113,8 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
             changes.append(("Golden hour light", "taken near sunrise or sunset, so it gets a light bonus"))
         size, best = burst_of.get(i, (1, False))
         card = Card(p, out, before.score, max(after.score, before.score), t, rarity.STARS[t], changes, gh,
-                    tip=tip_for(before), burst_size=size, best_of_burst=best)
+                    tip=tip_for(before), tips=tips_for(before), finds=list(after.notes),
+                    burst_size=size, best_of_burst=best)
         cards.append(card)
         if progress:
             progress(i + 1, len(paths), card)

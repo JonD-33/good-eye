@@ -84,3 +84,31 @@ def test_sun_golden_hour_sf():
     assert sun.is_golden_hour(datetime(2026, 12, 21, 16, 35, tzinfo=tz), 37.77, -122.42) is True
     assert sun.is_golden_hour(datetime(2026, 12, 21, 12, 0, tzinfo=tz), 37.77, -122.42) is False
     assert sun.is_golden_hour(None, 37.77, -122.42) is None
+
+
+def test_wider_grading_finds_and_flags():
+    from goodeye import grading
+    from PIL import ImageDraw as D
+    import random
+    road = Image.new("RGB", (600, 400), (110, 160, 220)); d = D.Draw(road)
+    d.rectangle([0, 200, 600, 400], fill=(60, 120, 60))
+    d.polygon([(200, 400), (400, 400), (310, 200), (290, 200)], fill=(70, 70, 75))
+    d.line([(200, 400), (290, 200)], fill=(250, 250, 250), width=4); d.line([(400, 400), (310, 200)], fill=(250, 250, 250), width=4)
+    assert grading.leading_lines(metrics._small(road)) > 0.33
+    assert grading.leading_lines(metrics._small(scene(sx=.33, sy=.33))) < 0.33
+    moon = Image.new("RGB", (600, 400), (10, 12, 25)); D.Draw(moon).ellipse([400, 80, 440, 120], fill=(240, 240, 230))
+    assert "Full moon" in metrics.rate(moon).finds
+    random.seed(1); dots = Image.new("RGB", (600, 400), (120, 120, 120)); d = D.Draw(dots)
+    for _ in range(80):
+        x, y = random.randint(0, 580), random.randint(0, 380); d.ellipse([x, y, x + 20, y + 20], fill=(random.randint(0, 255),) * 3)
+    smear = dots
+    for _ in range(5):
+        smear = smear.filter(ImageFilter.Kernel((5, 5), [0] * 10 + [1] * 5 + [0] * 10, 5))
+    assert "motion" in metrics.rate(smear).problems and "motion" not in metrics.rate(dots).problems
+    r = metrics.rate(scene(sx=.33, sy=.33))
+    assert r.technical is not None and 0 <= r.score <= 100
+
+
+def test_blue_hour_find():
+    r = metrics.rate(scene(sx=.33, sy=.33), golden_hour=False, sun_elevation=-5.0)
+    assert "Blue hour light" in r.finds

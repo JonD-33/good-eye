@@ -1,0 +1,399 @@
+"""The wider grading: what a photographer looks at beyond sharpness, light, level and the thirds.
+
+Every check works on the small copy (about 512 px) with numpy alone, so it runs on a phone.
+Each one gives a score or a find, a short reason, and a tip for next time. Finds that make a
+photo special earn bonus points; problems lower the technical or colour score instead.
+Faces, eyes and smiles need a face model and are not checked here yet.
+"""
+from __future__ import annotations
+import math
+from dataclasses import dataclass, field
+import numpy as np
+
+# bonus points for a find (the total is capped in metrics.Rating)
+BONUS = {
+    "Leading lines": 3, "Symmetry": 3, "Natural frame": 3, "Negative space": 2, "Layers of depth": 2,
+    "Subject fills the frame": 3, "Blue hour light": 4, "Side light": 2, "Backlight": 2,
+    "Vibrant colour": 2, "Complementary colours": 2, "Colour pop": 3, "Sunset": 3, "Full moon": 4,
+    "Rainbow": 4, "More than one subject": 2,
+}
+
+# Points shown beside each find on a card (golden hour comes from the light bonus in metrics).
+POINTS = {**BONUS, "Golden hour light": 5}
+
+TIPS = {
+    "clipping": "Tap the bright part of the screen before you shoot, so the sky keeps its detail.",
+    "crushed": "Lighting the subject from the front, or tapping the shadows to focus, brings back dark detail.",
+    "noise": "More light, or holding very still, keeps the photo clean of grain.",
+    "cast": "Turning off coloured lights or shooting near a window keeps colours true.",
+    "motion": "A faster moment, or bracing against something, freezes the movement.",
+    "glare": "Shading the lens with your hand, or stepping a little to the side, cuts glare.",
+    "cut": "Leaving a little room around the subject keeps it whole in the frame.",
+    "harsh": "Midday sun gives hard shadows; shade or early morning light is softer.",
+    "dull": "A colourful subject or a bit of side light makes the colours stand out.",
+    "garish": "Colours look strong already; a gentler filter, or none, will look more natural.",
+    "lines": "Roads, rails or fences that run toward the subject lead the eye into the photo.",
+    "fill": "Stepping closer so the subject fills more of the frame makes it stand out.",
+}
+
+
+@dataclass
+class Grade:
+    technical: float = 100.0              # 0-100: clipping, grain, colour cast, blur, glare, edges, harsh light
+    color: float = 70.0                   # 0-100: how pleasing the colour is
+    finds: list = field(default_factory=list)       # names from BONUS that this photo earned
+    problems: list = field(default_factory=list)    # keys from TIPS, worst first
+    details: dict = field(default_factory=dict)
+
+
+# ---------- helpers ----------
+def _gray(a): return a[..., 0] * .299 + a[..., 1] * .587 + a[..., 2] * .114
+
+
+_HSV_CACHE = {}
+
+
+def _hsv(a):
+    """Hue (0..1), saturation and value (0..1) for an RGB float array 0..255. The last photo's
+    answer is kept, because several checks ask about the same photo."""
+    key = (id(a), a.shape, float(a[::17, ::17].sum()))
+    if key in _HSV_CACHE:
+        return _HSV_CACHE[key]
+    _HSV_CACHE.clear()
+    _HSV_CACHE[key] = out = _hsv_calc(a)
+    return out
+
+
+def _hsv_calc(a):
+    x = a / 255.0
+    mx = x.max(2); mn = x.min(2); d = mx - mn + 1e-6
+    r, g, b = x[..., 0], x[..., 1], x[..., 2]
+    h = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) / 6
+    s = np.where(mx > 1e-6, (mx - mn) / (mx + 1e-6), 0)
+    return h % 1.0, s, mx
+
+
+def _blur(g, k=5):
+    """Box blur (separable), keeps the shape."""
+    k = max(1, k)
+    c = np.cumsum(np.pad(g, ((k, k), (0, 0)), mode="edge"), 0)
+    g = (c[2 * k:] - c[:-2 * k]) / (2 * k)
+    c = np.cumsum(np.pad(g, ((0, 0), (k, k)), mode="edge"), 1)
+    return (c[:, 2 * k:] - c[:, :-2 * k]) / (2 * k)
+
+
+def saliency(a):
+    """Where the eye goes: detail plus colour contrast, normalised to about 1 on average."""
+    g = _gray(a)
+    gy, gx = np.gradient(g)
+    detail = np.hypot(gx, gy)
+    mean = a.reshape(-1, 3).mean(0)
+    contrast = np.linalg.norm(a - mean, axis=2)
+    w = detail / (detail.mean() + 1e-6) + contrast / (contrast.mean() + 1e-6)
+    return _blur(w, max(2, a.shape[1] // 64))
+
+
+def _blobs(mask, cells=24):
+    """Separate regions of a boolean mask, counted on a coarse grid. Returns their sizes (share of frame)."""
+    h, w = mask.shape
+    gh, gw = cells, max(1, int(cells * w / h))
+    grid = np.zeros((gh, gw), bool)
+    for i in range(gh):
+        for j in range(gw):
+            cell = mask[i * h // gh:(i + 1) * h // gh, j * w // gw:(j + 1) * w // gw]
+            grid[i, j] = cell.size > 0 and cell.mean() > 0.35
+    seen = np.zeros_like(grid); sizes = []
+    for i in range(gh):
+        for j in range(gw):
+            if grid[i, j] and not seen[i, j]:
+                stack = [(i, j)]; seen[i, j] = True; n = 0
+                while stack:
+                    y, x = stack.pop(); n += 1
+                    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        yy, xx = y + dy, x + dx
+                        if 0 <= yy < gh and 0 <= xx < gw and grid[yy, xx] and not seen[yy, xx]:
+                            seen[yy, xx] = True; stack.append((yy, xx))
+                sizes.append(n / (gh * gw))
+    return sorted(sizes, reverse=True)
+
+
+# ---------- composition ----------
+def leading_lines(a, point=None):
+    """Lines that run toward one spot in the frame (a road, rails, a fence). Each slanted edge
+    votes for every place its line passes through; a strong shared spot means leading lines."""
+    g = _blur(_gray(a), 1)
+    gy, gx = np.gradient(g)
+    mag = np.hypot(gx, gy)
+    strong = mag > max(10.0, np.percentile(mag, 92))
+    h, w = g.shape
+    ys, xs = np.nonzero(strong)
+    if len(xs) < 150:
+        return 0.0
+    tx, ty = -gy[strong], gx[strong]
+    n = np.hypot(tx, ty) + 1e-6; tx, ty = tx / n, ty / n
+    diag = (np.abs(tx) > 0.25) & (np.abs(ty) > 0.25)
+    if diag.sum() < 80:
+        return 0.0
+    idx = np.nonzero(diag)[0]
+    idx = idx[np.linspace(0, len(idx) - 1, min(500, len(idx))).astype(int)]
+    cells = 16; votes = np.zeros((cells, cells))
+    t = np.linspace(-1.5, 1.5, 90) * max(w, h)
+    for i in idx:
+        px = xs[i] + t * tx[i]; py = ys[i] + t * ty[i]
+        ok = (px >= 0) & (px < w) & (py >= 0) & (py < h) & (np.abs(t) > 0.18 * max(w, h))   # far from the edge itself
+        cx = (px[ok] / w * cells).astype(int); cy = (py[ok] / h * cells).astype(int)
+        hit = np.zeros((cells, cells), bool); hit[cy, cx] = True
+        votes += hit
+    best = votes.max() / len(idx)
+    return float(best)
+
+
+def symmetry(a):
+    """Left-right mirror likeness, after taking out plain bands (a sky over grass is not symmetry)."""
+    g = _gray(a)
+    g = g - g.mean(1, keepdims=True)
+    small = g[:: max(1, g.shape[0] // 64), :: max(1, g.shape[1] // 64)]
+    m = small[:, ::-1]
+    s0, s1 = small - small.mean(), m - m.mean()
+    if small.std() < 12:
+        return 0.0
+    return float((s0 * s1).sum() / (np.sqrt((s0 ** 2).sum() * (s1 ** 2).sum()) + 1e-6))
+
+
+def natural_frame(a):
+    g = _gray(a) / 255
+    h, w = g.shape; bh, bw = int(h * .14), int(w * .14)
+    centre = g[bh:h - bh, bw:w - bw].mean()
+    sides = [g[:bh].mean(), g[h - bh:].mean(), g[:, :bw].mean(), g[:, w - bw:].mean()]
+    darker = sum(1 for s in sides if centre - s > 0.16)
+    return darker
+
+
+def negative_space(a, sal):
+    calm = sal < np.percentile(sal, 50) * 0.6
+    busy = sal > np.percentile(sal, 97)
+    return float(calm.mean()), float(busy.mean())
+
+
+def subject_region(sal):
+    m = sal > np.percentile(sal, 96)
+    ys, xs = np.nonzero(m)
+    if len(xs) == 0:
+        return m, (0, 0, 1, 1), 0.0
+    h, w = sal.shape
+    x0, x1 = np.percentile(xs, [10, 90]); y0, y1 = np.percentile(ys, [10, 90])
+    return m, (x0 / w, y0 / h, x1 / w, y1 / h), float((x1 - x0) * (y1 - y0) / (w * h))
+
+
+def layers(a):
+    g = _gray(a)
+    h = g.shape[0]
+    bands = [g[i * h // 3:(i + 1) * h // 3] for i in range(3)]
+    det = [float(np.abs(np.diff(b, axis=1)).mean()) for b in bands]
+    lum = [float(b.mean()) for b in bands]
+    # foreground (bottom) busier than the far band (top), and the far band lighter (haze) or softer
+    return det[0] > 1.0 and det[1] > det[0] * 1.5 and det[2] > det[1] * 1.1 and lum[0] >= lum[2] - 5
+
+
+# ---------- technical ----------
+def motion_blur(gx, gy, n=8):
+    """Shake or movement smears every edge the same way: most textured patches lose detail
+    along one direction. A single horizon only affects the patches it crosses."""
+    h, w = gx.shape
+    votes, total = {"h": 0, "v": 0}, 0
+    energy = gx ** 2 + gy ** 2
+    cut = max(float(energy.mean()) * 0.5, 1e-3)
+    for i in range(n):
+        for j in range(n):
+            sl = (slice(i * h // n, (i + 1) * h // n), slice(j * w // n, (j + 1) * w // n))
+            ex, ey = float((gx[sl] ** 2).mean()), float((gy[sl] ** 2).mean())
+            if ex + ey < cut:
+                continue
+            r = ex / (ey + 1e-6)
+            if r < 0.05 or r > 20:          # one straight line (a horizon, a wall edge), not a smear
+                continue
+            total += 1
+            if r < 0.6: votes["h"] += 1
+            elif r > 1 / 0.6: votes["v"] += 1
+    return total >= 8 and max(votes.values()) >= 0.65 * total
+
+
+def technical(a, sal, box, sun_elev, sharp=None):
+    g = _gray(a) / 255
+    probs, score = [], 100.0
+    hi = float((g > 0.985).mean()); lo = float((g < 0.015).mean())
+    if hi > 0.04:
+        score -= min(25, hi * 250); probs.append(("clipping", hi))
+    if lo > 0.08:
+        score -= min(20, lo * 120); probs.append(("crushed", lo))
+    lap = np.abs(4 * g[1:-1, 1:-1] - g[:-2, 1:-1] - g[2:, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:])
+    flat = sal[1:-1, 1:-1] < np.percentile(sal, 40)
+    noise = float(np.median(lap[flat])) if flat.any() else 0.0
+    if noise > 0.035:
+        score -= min(20, (noise - 0.035) * 600); probs.append(("noise", noise))
+    _, s_, _v = _hsv(a)
+    grey = (g > 0.25) & (g < 0.8) & (s_ < 0.3)        # things that should look neutral: walls, clouds, roads
+    if grey.mean() > 0.08:
+        r, gg, b = (a[..., i][grey].mean() for i in range(3))
+        cast = max(abs(r - gg), abs(b - gg), abs(r - b)) / 255
+        if cast > 0.1:
+            score -= min(15, (cast - 0.1) * 150); probs.append(("cast", cast))
+    gy, gx = np.gradient(_gray(a))
+    if motion_blur(gx, gy) and (sharp is None or sharp < 70):
+        score -= 15; probs.append(("motion", 1.0))
+    _, s, v = _hsv(a)
+    glare = float(((v > 0.92) & (s < 0.12)).mean())
+    if glare > 0.06 and float(np.abs(gx).mean()) < 6:
+        score -= 10; probs.append(("glare", glare))
+    h, w = sal.shape
+    edge = np.zeros_like(sal, bool); bw = max(2, w // 40)
+    edge[:bw] = edge[-bw:] = True; edge[:, :bw] = edge[:, -bw:] = True
+    top = sal > np.percentile(sal, 97)
+    cut = float((top & edge).sum() / max(1, top.sum()))
+    if cut > 0.35:
+        score -= 10; probs.append(("cut", cut))
+    if sun_elev is not None and sun_elev > 55 and float(np.percentile(g, 95) - np.percentile(g, 5)) > 0.8:
+        score -= 8; probs.append(("harsh", sun_elev))
+    probs.sort(key=lambda p: -p[1] if p[0] != "harsh" else 0)
+    return float(np.clip(score, 0, 100)), [p[0] for p in probs]
+
+
+# ---------- light ----------
+def light_shape(a, box):
+    g = _gray(a) / 255
+    h, w = g.shape
+    x0, y0, x1, y1 = box
+    xs = slice(int(x0 * w), max(int(x0 * w) + 1, int(x1 * w))); ys = slice(int(y0 * h), max(int(y0 * h) + 1, int(y1 * h)))
+    subj = g[ys, xs]
+    if subj.size < 50 or g.mean() < 0.15:          # night shots: no shaping light to speak of
+        return None
+    outside = np.ones_like(g, bool); outside[ys, xs] = False
+    bg = g[outside].mean() if outside.any() else g.mean()
+    if bg - subj.mean() > 0.18 and g[: h // 3].mean() > 0.55:
+        return "Backlight"
+    half = subj.shape[1] // 2
+    if half > 4 and abs(subj[:, :half].mean() - subj[:, half:].mean()) > 0.2:
+        return "Side light"
+    return None
+
+
+# ---------- colour ----------
+def colourfulness(a):
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    rg, yb = r - g, 0.5 * (r + g) - b
+    return float(np.hypot(rg.std(), yb.std()) + 0.3 * np.hypot(rg.mean(), yb.mean()))
+
+
+def colour_finds(a):
+    h, s, v = _hsv(a)
+    finds = []
+    sat = (s > 0.35) & (v > 0.2)
+    if sat.mean() > 0.12:
+        hist, _ = np.histogram(h[sat], bins=12, range=(0, 1))
+        hist = hist / hist.sum()
+        for i in range(12):
+            if hist[i] > 0.15 and hist[(i + 6) % 12] + max(hist[(i + 5) % 12], hist[(i + 7) % 12]) > 0.12:
+                finds.append("Complementary colours"); break
+    if np.median(s) < 0.18:
+        pop = (s > 0.55) & (v > 0.3)
+        if 0.01 < pop.mean() < 0.18:
+            blobs = _blobs(pop)
+            if blobs and blobs[0] > 0.005:
+                finds.append("Colour pop")
+    return finds
+
+
+# ---------- special sights ----------
+def sunset(a, golden):
+    h, s, v = _hsv(a)
+    top = slice(0, a.shape[0] // 2)
+    warm = ((h[top] < 0.11) | (h[top] > 0.95)) & (s[top] > 0.4) & (v[top] > 0.45)
+    return warm.mean() > 0.25 or (golden and warm.mean() > 0.12)
+
+
+def full_moon(a):
+    g = _gray(a) / 255
+    if g.mean() > 0.28:
+        return False
+    bright = g > 0.8
+    frac = bright.mean()
+    if not 0.0005 < frac < 0.04:
+        return False
+    ys, xs = np.nonzero(bright)
+    hgt, wid = ys.max() - ys.min() + 1, xs.max() - xs.min() + 1
+    fill = len(xs) / (hgt * wid)
+    return 0.6 < hgt / wid < 1.6 and fill > 0.6       # one round, solid bright disc
+
+
+def rainbow(a):
+    """A band of bands: in the sky half, columns that pass red, yellow, green and blue in order, close together."""
+    h, s, v = _hsv(a)
+    top = a.shape[0] * 2 // 3
+    hh, ss = h[:top], s[:top]
+    hits = 0; cols = range(0, hh.shape[1], max(1, hh.shape[1] // 60))
+    for x in cols:
+        col = hh[:, x][ss[:, x] > 0.25]
+        if len(col) < 12:
+            continue
+        seq = []
+        for val in col:
+            band = 0 if val < .06 or val > .95 else 1 if val < .19 else 2 if val < .45 else 3 if val < .7 else None
+            if band is not None and (not seq or seq[-1] != band):
+                seq.append(band)
+        txt = "".join(map(str, seq))
+        if "0123" in txt or "3210" in txt:
+            hits += 1
+    return hits >= max(6, len(cols) // 5)
+
+
+# ---------- the whole grade ----------
+def grade(a: np.ndarray, point, golden: bool | None = None, sun_elev: float | None = None,
+          sharp: float | None = None) -> Grade:
+    sal = saliency(a)
+    mask, box, fill = subject_region(sal)
+    gr = Grade()
+    gr.technical, gr.problems = technical(a, sal, box, sun_elev, sharp)
+    m = colourfulness(a)
+    gr.color = float(np.clip(30 + m * 0.8, 0, 100)) if m < 110 else float(np.clip(140 - m * 0.6, 40, 100))
+    if m < 22:
+        gr.problems.append("dull")
+    elif m > 120:
+        gr.problems.append("garish")
+    finds = []
+    ll = leading_lines(a, point)
+    if ll > 0.33:
+        finds.append("Leading lines")
+    if symmetry(a) > 0.82:
+        finds.append("Symmetry")
+    if natural_frame(a) >= 3:
+        finds.append("Natural frame")
+    calm, busy = negative_space(a, sal)
+    if calm > 0.55 and busy > 0.01 and fill < 0.35:
+        finds.append("Negative space")
+    if layers(a):
+        finds.append("Layers of depth")
+    if fill > 0.38:
+        finds.append("Subject fills the frame")
+    elif fill < 0.08 and "Negative space" not in finds:
+        gr.problems.append("fill")
+    if sun_elev is not None and -6.0 <= sun_elev <= -4.0:
+        finds.append("Blue hour light")
+    shape = light_shape(a, box)
+    if shape:
+        finds.append(shape)
+    if 45 < m < 110:
+        finds.append("Vibrant colour")
+    finds += colour_finds(a)
+    if sunset(a, bool(golden)):
+        finds.append("Sunset")
+    if full_moon(a):
+        finds.append("Full moon")
+    if rainbow(a):
+        finds.append("Rainbow")
+    if len([b for b in _blobs(sal > np.percentile(sal, 95)) if b > 0.025]) >= 2:
+        finds.append("More than one subject")
+    if "Leading lines" not in finds and gr.technical > 80 and "fill" not in gr.problems:
+        gr.problems.append("lines")
+    gr.finds = finds
+    gr.details = {"leading": round(ll, 3), "fill": round(fill, 3), "colourfulness": round(m, 1)}
+    return gr

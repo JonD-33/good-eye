@@ -113,14 +113,27 @@ class Rating:
     golden_hour: bool | None = None
     light_bonus: float = 0.0
     notes: list = field(default_factory=list)
+    technical: float | None = None      # the wider grading (see grading.py); None when not graded
+    color: float | None = None
+    finds: list = field(default_factory=list)      # things that earned bonus points
+    problems: list = field(default_factory=list)   # what held it back, worst first
+
+    @property
+    def bonus(self) -> float:
+        from .grading import BONUS
+        return float(min(12, sum(BONUS.get(f, 0) for f in self.finds)))
 
     @property
     def score(self) -> int:
         base = (self.composition * .35 + self.sharpness * .25 + self.exposure * .25 + self.level * .15)
+        if self.technical is not None:
+            base = base * 0.8 + (self.technical * 0.6 + (self.color or 70) * 0.4) * 0.2 + self.bonus
         return int(round(min(100.0, base + self.light_bonus)))
 
 
-def rate(im: Image.Image, golden_hour: bool | None = None) -> Rating:
+def rate(im: Image.Image, golden_hour: bool | None = None, sun_elevation: float | None = None,
+         wide: bool = True) -> Rating:
+    """Scores a photo. `wide` adds the wider grading: composition finds, technical checks, colour and bonuses."""
     a = _small(im)
     comp = composition(a)
     r = Rating(sharpness=sharpness(a), exposure=exposure(a), level=level(a),
@@ -129,4 +142,15 @@ def rate(im: Image.Image, golden_hour: bool | None = None) -> Rating:
     if golden_hour:
         r.light_bonus = 5.0
         r.notes.append("Golden hour light")
+    if wide:
+        from .grading import grade
+        g = grade(a, comp["point"], golden=golden_hour, sun_elev=sun_elevation, sharp=r.sharpness)
+        r.technical, r.color, r.finds, r.problems = g.technical, g.color, g.finds, g.problems
+        if r.on_golden_ratio:
+            r.notes.append("Subject on the golden ratio")
+        elif r.on_thirds:
+            r.notes.append("Subject on a third line")
+        if abs(r.tilt) <= 0.5 and r.level >= 95:
+            r.notes.append("Level horizon")
+        r.notes += [f for f in g.finds if f not in r.notes]
     return r
