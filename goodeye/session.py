@@ -40,6 +40,8 @@ class Card:
     finds: list = field(default_factory=list)   # what scored well: thirds, leading lines, golden hour...
     burst_size: int = 1               # how many near-same shots this one was taken with
     best_of_burst: bool = False       # the best of those near-same shots
+    kept: bool = False                # saved into the collection (new cards wait until they're kept)
+    deleted: bool = False             # its polished copy was deleted
 
 
 def tips_for(r: metrics.Rating, tilt: float | None = None) -> list[str]:
@@ -108,6 +110,9 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
         out_dir = opts.out_dir or (p.parent / "Polished")
         out_dir.mkdir(parents=True, exist_ok=True)
         out = out_dir / (p.stem + "_goodeye.jpg")
+        k = 2
+        while out.exists():                  # never write over an earlier copy, which may be a saved card
+            out = out_dir / f"{p.stem}_{k}_goodeye.jpg"; k += 1
         out_im.save(out, quality=94)
         changes = list(res.changes)
         del full, out_im, res

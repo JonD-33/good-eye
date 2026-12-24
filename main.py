@@ -40,9 +40,15 @@ async def main(page: ft.Page):
     page.padding = 16
     page.theme_mode = ft.ThemeMode.DARK
     store = collection.load()
+    if store.pending:                      # copies left unsaved last time are cleared now (originals untouched)
+        collection.purge_pending(store); collection.save(store)
     state = {"paths": [], "opts": session.Options(), "cards": [], "i": 0, "news": {}}
+    phone = str(getattr(page, "platform", "")).lower()
+    is_phone = "android" in phone or "ios" in phone
     picker = ft.FilePicker()
     page.services.append(picker)
+    sharer = ft.Share()                     # the phone's own share sheet (built into Flet)
+    page.services.append(sharer)
 
     # ---------- home ----------
     count = ft.Text("Pick photos to take a look", size=22, weight=ft.FontWeight.BOLD, color=TXT)
@@ -315,15 +321,17 @@ async def main(page: ft.Page):
     def show_circle(k=0):
         state["group_i"] = k
         groups = state.get("groups") or [state["cards"]]
-        cards = [c for c in groups[k] if c.skipped is None]
+        cards = [c for c in groups[k] if c.skipped is None and not c.deleted]
         if not cards:
             if k + 1 < len(groups):
                 show_circle(k + 1); return
             show(summary_view()); return
-        circ = CardCircle(page, cards, store.settings, TIER_COLOR, open_photo, lambda: show(summary_view()))
-        state["circle"] = circ
+        circ = CardCircle(page, cards, store.settings, TIER_COLOR, open_photo, lambda: show(summary_view()),
+                          on_hold=on_hold)
+        state["circle"] = circ; state["onscreen"] = cards
         refresh_status()
-        parts = [circ.view, status_box, big_button("See the summary", lambda e: show(summary_view()))]
+        parts = [circ.view, status_box,
+                 big_button("See the summary", lambda e: leave_then(lambda: show(summary_view())))]
         st = store.settings
         if st.shooting_tips and not st.tips_hint_seen and any(getattr(c, "tip", None) for c in cards):
             parts.insert(1, tips_hint())                # one time only: where to turn tips off
@@ -332,21 +340,64 @@ async def main(page: ft.Page):
 
     # ---------- summary ----------
     def summary_view():
-        s = session.summary(state["cards"])
-        rows = [ft.Row([ft.Text(t, color=TIER_COLOR[t], weight=ft.FontWeight.BOLD), ft.Text(str(n), color=TXT)],
-                       alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
-                for t, n in s["tiers"].items() if n or t != rarity.SECRET]
-        return ft.Column([ft.Text("Summary", size=24, weight=ft.FontWeight.BOLD, color=TXT),
-                          ft.Text(f"{s['polished']} polished" + (f", best picked in {s['bursts']} burst{'s' if s['bursts'] != 1 else ''}"
-                                                                if s.get('bursts') else ""), color=SUB),
-                          ft.Text(f"Average score change: +{s['average_gain']}", color=TXT),
-                          *([ft.Text("Your other photos are still being polished. Their cards join your collection when they're done.",
-                                     color=SUB, size=13)] if state.get("waiting", 0) > 0 else []),
-                          *[ft.Text(f"Unlocked: {u}", color="#FFC440", weight=ft.FontWeight.BOLD)
-                            for u in state["news"].get("unlocked", []) if store.settings.rarities],
-                          ft.Container(ft.Column(rows), bgcolor=PANEL, border_radius=18, padding=16),
-                          ft.Text("Polished copies are in a new \"Polished\" folder. Originals are untouched.", color=SUB, size=12),
-                          big_button("Polish more photos", lambda e: show(home_screen()))], spacing=14)
+        """The clean screen after the cards: what you saved, your best one, and the way back."""
+        allc = [c for c in state["cards"] if c.skipped is None]
+        saved = [c for c in allc if c.kept and not c.deleted]
+        gone = sum(1 for c in allc if c.deleted)
+        best = max(saved, key=lambda c: c.after, default=None)
+
+        def tile(label, value, color=TXT):
+            return ft.Container(ft.Column([ft.Text(value, size=26, weight=ft.FontWeight.BOLD, color=color,
+                                                   text_align=ft.TextAlign.CENTER),
+                                           ft.Text(label, size=12, color=SUB, text_align=ft.TextAlign.CENTER)],
+                                          spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+                                bgcolor=PANEL, border_radius=18, padding=14, expand=True)
+        tiles = [tile("saved", str(len(saved)))]
+        if best:
+            tiles += [tile("best card", best.tier, TIER_COLOR[best.tier] if store.settings.rarities else TXT),
+                      tile("top score", str(best.after), "#FFC440")]
+        hero = []
+        if best:
+            col = TIER_COLOR[best.tier] if store.settings.rarities else VIOLET
+            hero = [ft.Container(ft.Image(src=str(best.output), fit=ft.BoxFit.COVER), height=200, border_radius=16,
+                                 border=ft.Border.all(4, col), clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                                 on_click=lambda e: open_photo(best.output),
+                                 shadow=ft.BoxShadow(blur_radius=40, color=ft.Colors.with_opacity(0.35, col)))]
+        lines = []
+        if gone:
+            lines.append(f"{gone} card{'s' if gone != 1 else ''} you didn't save {'were' if gone != 1 else 'was'} "
+                         "deleted. Your original photos are untouched.")
+        else:
+            lines.append("Your original photos are untouched.")
+        extra = []
+        k = state.get("group_i", 0)
+        if k + 1 < len(state.get("groups", [])):
+            n = len([c for c in state["groups"][k + 1] if not c.deleted])
+            extra.append(ft.OutlinedButton(f"See the next {n} card{'s' if n != 1 else ''}", icon=ft.Icons.STYLE,
+                                           on_click=lambda e: show_circle(k + 1)))
+        elif state.get("waiting", 0) > 0:
+            lines.append("Your other photos are still being polished.")
+
+        def back(e):
+            state["paths"] = []; count.value = "Pick photos to take a look"
+            thumbs["photos"] = []; thumbs["chips"] = {}; bank.controls = []; draw_chips()
+            go_tab(0)
+        return ft.Column([
+            ft.Container(height=8),
+            ft.Text("All set" if saved else "All done", size=30, weight=ft.FontWeight.BOLD, color=TXT,
+                    text_align=ft.TextAlign.CENTER),
+            ft.Text(f"You saved {len(saved)} of {len(allc)} card{'s' if len(allc) != 1 else ''}", color=SUB,
+                    text_align=ft.TextAlign.CENTER),
+            *hero,
+            ft.Row(tiles, spacing=8),
+            *[ft.Text(f"Unlocked: {u}", color="#FFC440", weight=ft.FontWeight.BOLD)
+              for u in state["news"].get("unlocked", []) if store.settings.rarities],
+            *[ft.Text(t, color=SUB, size=13, text_align=ft.TextAlign.CENTER) for t in lines],
+            *extra,
+            ft.Container(expand=True),
+            big_button("Back to Take a look", back),
+            ft.TextButton("Open my collection", on_click=lambda e: go_tab(1)),
+        ], spacing=14, expand=True, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, scroll=ft.ScrollMode.AUTO)
 
     # ---------- flow ----------
     body = ft.Container(expand=True)
@@ -409,11 +460,175 @@ async def main(page: ft.Page):
         show_circle(0)
 
     def add_group(cards):
+        """New cards wait as not saved; holding a card saves or deletes it."""
         state["groups"].append(cards); state["cards"].extend(cards)
-        news = collection.add_cards(store, cards); collection.save(store); refresh_bar()
+        collection.add_pending(store, cards)
+        if any(c.tier == rarity.SECRET for c in cards) and not store.seen_secret:
+            store.seen_secret = True; state["news"]["first_masterpiece"] = True
+        collection.save(store)
+
+    # ---------- hold a card: save or delete ----------
+    def save_card(c):
+        news = collection.keep(store, c); c.kept = True
         state["news"]["unlocked"] = state["news"].get("unlocked", []) + news.get("unlocked", [])
-        if news.get("first_masterpiece"):
-            state["news"]["first_masterpiece"] = True
+        collection.save(store); refresh_bar()
+
+    def delete_card(c):
+        collection.delete_copy(store, c.output); c.deleted = True
+        collection.save(store); refresh_bar()
+
+    async def save_to_phone(path):
+        data = open(path, "rb").read()
+        name = os.path.basename(str(path))
+        try:
+            where = await picker.save_file(dialog_title="Save to your phone", file_name=name,
+                                           src_bytes=data, allowed_extensions=["jpg"])
+            if where and not is_phone and not os.path.exists(where):     # desktop: we write the file
+                with open(where, "wb") as f:
+                    f.write(data)
+        except Exception:
+            pass
+
+    async def share_photo(path):
+        try:
+            await sharer.share_files([ft.ShareFile.from_path(str(path))], text="Polished with Good Eye")
+        except Exception:
+            pass
+
+    async def share_card(path, tier, score, before=None):
+        from goodeye import cardimage
+        icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
+        data = await asyncio.to_thread(cardimage.render_jpeg, str(path), tier, score, before, icon)
+        try:
+            await sharer.share_files([ft.ShareFile.from_bytes(data, mime_type="image/jpeg", name="good-eye-card.jpg")],
+                                     text=f"My {tier} card, score {score}, from Good Eye")
+        except Exception:
+            pass
+
+    def share_menu(path, tier, score, before=None):
+        def close():
+            try:
+                page.pop_dialog()
+            except Exception:
+                pass
+
+        def pick(fn, *a):
+            close(); page.run_task(fn, *a)
+
+        def row(icon, label, sub, fn):
+            return ft.Container(ft.Row([ft.Icon(icon, color=CYAN),
+                                        ft.Column([ft.Text(label, color=TXT, size=16, weight=ft.FontWeight.W_600),
+                                                   ft.Text(sub, color=SUB, size=12)], spacing=2, expand=True)],
+                                       spacing=14), bgcolor=PANEL, border_radius=16, padding=16, on_click=fn)
+        page.show_dialog(ft.BottomSheet(ft.Container(ft.Column([
+            ft.Text("Share", color=TXT, size=18, weight=ft.FontWeight.BOLD),
+            row(ft.Icons.IMAGE, "Share the photo", "Just the polished photo",
+                lambda e: pick(share_photo, path)),
+            row(ft.Icons.STYLE, "Share the card", "The photo as its card, with tier, stars and score",
+                lambda e: pick(share_card, path, tier, score, before)),
+        ], spacing=10, tight=True), padding=20), bgcolor="#1A1C28", show_drag_handle=True))
+
+    def card_menu(c, i=None, in_collection=False, after=None):
+        """The sheet that slides up when you hold a card."""
+        def close():
+            try:
+                page.pop_dialog()
+            except Exception:
+                pass
+
+        def do_save(e):
+            close(); save_card(c)
+            (after or (lambda: None))("saved")
+
+        def do_phone(e):
+            close(); page.run_task(save_to_phone, c.output if hasattr(c, "output") else c["path"])
+
+        def do_delete(e):
+            close()
+            n_conf = ft.AlertDialog(
+                bgcolor="#1C1E2C", title=ft.Text("Delete this card?", color=TXT),
+                content=ft.Text("Only Good Eye's polished copy goes. Your original photo stays.", color=SUB),
+                actions=[ft.TextButton("No", on_click=lambda e: close()),
+                         ft.TextButton("Yes, delete it", style=ft.ButtonStyle(color="#F0465A"),
+                                       on_click=lambda e: (close(), finish_delete()))])
+            page.show_dialog(n_conf)
+
+        def finish_delete():
+            if in_collection:
+                collection.delete_copy(store, c["path"]); collection.save(store); refresh_bar()
+            else:
+                delete_card(c)
+            (after or (lambda: None))("deleted")
+
+        tier = c["tier"] if in_collection else c.tier
+        score = c["score"] if in_collection else c.after
+        kept = in_collection or c.kept
+        def row(icon, color, label, fn, text_color=TXT):
+            return ft.Container(ft.Row([ft.Icon(icon, color=color), ft.Text(label, color=text_color, size=16,
+                                                                             weight=ft.FontWeight.W_600)], spacing=14),
+                                bgcolor=PANEL, border_radius=16, padding=16, on_click=fn)
+        rows = []
+        if not kept:
+            rows.append(row(ft.Icons.CHECK, "#3CD282", "Save to my collection", do_save))
+        else:
+            rows.append(ft.Text("Saved in your collection", color="#3CD282", size=14))
+        path = c["path"] if in_collection else c.output
+        before = None if in_collection else c.before
+
+        def do_share(e):
+            close(); share_menu(path, tier, score, before)
+        rows += [row(ft.Icons.SHARE, VIOLET, "Share", do_share),
+                 row(ft.Icons.DOWNLOAD, CYAN, "Save to my phone", do_phone),
+                 row(ft.Icons.CLOSE, "#F0465A", "Delete this card", do_delete, "#F0465A"),
+                 ft.Text("Deleting removes only the polished copy. Your original stays.", color=SUB, size=12)]
+        sheet = ft.BottomSheet(ft.Container(ft.Column([
+            ft.Text(f"{tier} card, score {score}", color=TXT, size=18, weight=ft.FontWeight.BOLD), *rows],
+            spacing=10, tight=True), padding=20), bgcolor="#1A1C28", show_drag_handle=True)
+        page.show_dialog(sheet)
+        return sheet
+
+    def on_hold(c, i):
+        circ = state.get("circle")
+
+        def after(what):
+            if what == "saved" and circ:
+                circ.refresh_card(i)
+            elif what == "deleted":
+                show_circle(state.get("group_i", 0))
+        card_menu(c, i, after=after)
+
+    def leave_then(go, back_tab=0):
+        """Leaving the cards: ask before deleting the ones that weren't saved."""
+        unsaved = [c for c in state.get("onscreen", []) if not c.kept and not c.deleted]
+        if not unsaved:
+            state["onscreen"] = []; go(); return
+        n = len(unsaved)
+
+        def close():
+            try:
+                page.pop_dialog()
+            except Exception:
+                pass
+
+        def yes(e):
+            close()
+            for c in unsaved:
+                delete_card(c)
+            state["onscreen"] = []
+            go()
+
+        def no(e):
+            close()
+            nav_bar.selected_index = back_tab
+            page.update()
+
+        page.show_dialog(ft.AlertDialog(
+            bgcolor="#1C1E2C",
+            title=ft.Text(f"Delete these {n} card{'s' if n != 1 else ''}?", color=TXT),
+            content=ft.Text(f"You didn't save {'this card' if n == 1 else f'these {n} cards'}. Your original photos "
+                            "stay untouched, and saved cards stay in your collection.", color=SUB),
+            actions=[ft.TextButton("No, go back", on_click=no),
+                     ft.TextButton("Yes, delete", style=ft.ButtonStyle(color="#F0465A"), on_click=yes)]))
 
     async def polish_rest(chunks, o):
         """The groups after the first, polished one by one while the first circle is on screen."""
@@ -435,7 +650,8 @@ async def main(page: ft.Page):
         if k + 1 < ready:
             n = len([c for c in state["groups"][k + 1] if c.skipped is None])
             status_box.content = ft.OutlinedButton(f"See the next {n} card{'s' if n != 1 else ''}",
-                                                   icon=ft.Icons.STYLE, on_click=lambda e: show_circle(k + 1))
+                                                   icon=ft.Icons.STYLE,
+                                                   on_click=lambda e: leave_then(lambda: show_circle(k + 1)))
         elif state.get("waiting", 0) > 0:
             i, n = state.get("bg_progress") or (0, GROUP)
             status_box.content = ft.Row([ft.ProgressRing(width=16, height=16, stroke_width=2, color=CYAN),
@@ -449,12 +665,19 @@ async def main(page: ft.Page):
             pass
 
     def plain_view():
-        done = [c for c in state["cards"] if c.skipped is None]
+        done = [c for c in state["cards"] if c.skipped is None and not c.deleted]
+        state["onscreen"] = done
         grid = ft.GridView(runs_count=3, spacing=6, run_spacing=6, expand=True, controls=[
             ft.Container(ft.Image(src=str(c.output), fit=ft.BoxFit.COVER, border_radius=8),
-                         on_click=lambda e, p=c.output: open_photo(p)) for c in done])
+                         border=ft.Border.all(3, "#3CD282") if c.kept else None, border_radius=10,
+                         on_click=lambda e, p=c.output: open_photo(p),
+                         on_long_press=lambda e, c=c: card_menu(c, after=lambda w: show(plain_view())))
+            for c in done])
         return ft.Column([ft.Text(f"{len(done)} photos polished", size=22, weight=ft.FontWeight.BOLD, color=TXT),
-                          grid, big_button("See the summary", lambda e: show(summary_view()))], expand=True)
+                          ft.Text("Hold a photo to save or delete it. Photos you don't save are deleted when "
+                                  "you leave. Your originals stay.", color="#FFC440", size=13),
+                          grid, big_button("See the summary", lambda e: leave_then(lambda: show(summary_view())))],
+                         expand=True)
 
     def masterpiece_view():
         return ft.Column([ft.Container(height=60),
@@ -488,13 +711,17 @@ async def main(page: ft.Page):
                                     ft.Image(src=c["path"], fit=ft.BoxFit.COVER, border_radius=8, height=90),
                                     ft.Text(str(c["score"]), color=TXT, weight=ft.FontWeight.BOLD)], spacing=4),
                          border=ft.Border.all(3, TIER_COLOR[c["tier"]]), border_radius=12, padding=6, bgcolor=PANEL,
-                         on_click=lambda e, p=c["path"]: open_photo(p))
+                         on_click=lambda e, p=c["path"]: open_photo(p),
+                         on_long_press=lambda e, c=c: card_menu(c, in_collection=True,
+                                                                after=lambda w: show(collection_view())))
             for c in reversed(store.cards)])
         if not store.settings.rarities:
             return ft.Column([ft.Text("My collection", size=24, weight=ft.FontWeight.BOLD, color=TXT),
                               ft.Text("Rarities and collecting are off in Settings.", color=SUB)])
         return ft.Column([ft.Text("My collection", size=24, weight=ft.FontWeight.BOLD, color=TXT),
-                          ft.Row(tiles, spacing=6), *unlock, grid], expand=True, spacing=12)
+                          ft.Row(tiles, spacing=6), *unlock,
+                          ft.Text("Hold a card to save it to your phone or delete it.", color=SUB, size=12),
+                          grid], expand=True, spacing=12)
 
     # ---------- settings ----------
     def settings_view():
@@ -528,7 +755,7 @@ async def main(page: ft.Page):
 
     def nav_change(e):
         i = e.control.selected_index
-        show([home_screen, collection_view, settings_view][i]())
+        leave_then(lambda: show([home_screen, collection_view, settings_view][i]()))
 
     def home_screen():
         if not getattr(home, "_has_button", False):
@@ -551,10 +778,9 @@ async def main(page: ft.Page):
                               bgcolor=PANEL, border=ft.Border.all(1, "#34384A"), border_radius=18,
                               padding=ft.Padding.symmetric(horizontal=10, vertical=6), tooltip="Your cards",
                               on_click=lambda e: go_tab(1))
-    phone = str(getattr(page, "platform", "")).lower()
     camera_btn = ft.Container(ft.Icon(ft.Icons.PHOTO_CAMERA, color="white", size=22), width=44, height=44,
                               border_radius=22, gradient=GRAD, alignment=ft.Alignment(0, 0), tooltip="Take a photo",
-                              visible=("android" in phone or "ios" in phone), on_click=lambda e: page.run_task(open_camera))
+                              visible=is_phone, on_click=lambda e: page.run_task(open_camera))
     wordmark = ft.Text("GOOD EYE", size=20, weight=ft.FontWeight.W_800, style=ft.TextStyle(
         letter_spacing=1, foreground=ft.Paint(gradient=ft.PaintLinearGradient((0, 0), (110, 0), ["#C8BEFF", CYAN]))))
 
@@ -570,8 +796,10 @@ async def main(page: ft.Page):
             open_photo(best["path"])
 
     def go_tab(i):
-        nav_bar.selected_index = i
-        show([home_screen, collection_view, settings_view][i]())
+        def go():
+            nav_bar.selected_index = i
+            show([home_screen, collection_view, settings_view][i]())
+        leave_then(go)
 
     app_bar = ft.AppBar(
         automatically_imply_leading=False, bgcolor=BG, elevation=0, toolbar_height=84, title_spacing=16,

@@ -12,6 +12,9 @@ class FakePage:
     def add(self, *c): self.controls.extend(c)
     def update(self): pass
     def run_task(self, fn, *a): return asyncio.ensure_future(fn(*a))
+    def show_dialog(self, d): self.dialogs = getattr(self, "dialogs", []) + [d]
+    def pop_dialog(self):
+        if getattr(self, "dialogs", None): self.dialogs.pop()
 
 
 def test_main_flow(tmp_path, monkeypatch):
@@ -54,8 +57,22 @@ def test_main_flow(tmp_path, monkeypatch):
         page.views[-1].controls[0].controls[0].on_click(None)   # back to the card
         page.views[-1].controls[0].controls[0].on_click(None)   # back to the circle
         assert page.views == []
-        body.content.controls[-1].on_click(None)              # See the summary
-        assert body.content.controls[0].value == "Summary"
+        # hold the front card and save it
+        boxes["card0"].on_long_press(None)
+        sheet = page.dialogs[-1]
+        rows = sheet.content.content.controls
+        rows[1].on_click(None)                                  # Save to my collection
+        assert col_.load().cards and len(col_.load().pending) == 2
+        body.content.controls[-1].on_click(None)              # See the summary: asks about the 2 not saved
+        ask = page.dialogs[-1]
+        assert ask.title.value == "Delete these 2 cards?"
+        ask.actions[0].on_click(None)                           # No, go back: still on the circle
+        assert body.content.controls[0] is circ_col
+        body.content.controls[-1].on_click(None)
+        page.dialogs[-1].actions[1].on_click(None)              # Yes, delete
+        after = body.content.controls
+        assert after[1].value == "All set" and after[2].value == "You saved 1 of 3 cards"
+        assert len(list((tmp_path / "Polished").iterdir())) == 1 and not col_.load().pending
         for i, title in ((1, "My collection"), (2, "Settings")):
             page.navigation_bar.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=i)))
             assert body.content.controls[0].value == title
@@ -67,7 +84,12 @@ def test_main_flow(tmp_path, monkeypatch):
         await b2.content.controls[-2].on_click(None)
         assert b2.content.controls[0].value.endswith("photos polished")
     asyncio.run(go())
-    assert len(list((tmp_path / "Polished").iterdir())) == 3   # every shot is polished, near-same ones too
+    assert len(list((tmp_path / "Polished").iterdir())) == 4   # the saved card, and 3 new copies not saved yet
+    from goodeye import collection
+    st = collection.load(); assert len(st.pending) == 3
+    collection.purge_pending(st)                                # next start clears them; the saved one stays
+    assert len(list((tmp_path / "Polished").iterdir())) == 1
+    assert all(p.exists() for p in map(__import__("pathlib").Path, paths))   # originals untouched
 
 
 def test_circle_holds_the_whole_batch():
@@ -115,10 +137,13 @@ def test_big_pick_in_groups_of_ten(tmp_path, monkeypatch):
                 break
         nxt = col.controls[-2].content
         assert nxt.content == "See the next 3 cards"
-        nxt.on_click(None)
+        assert len(collection.load().pending) == 13 and not collection.load().cards   # waiting to be saved
+        nxt.on_click(None)                                       # moving on asks about the 10 not saved
+        assert page.dialogs[-1].title.value == "Delete these 10 cards?"
+        page.dialogs[-1].actions[1].on_click(None)
         stack2 = body.content.controls[0].controls[2].content
         assert len([b for b in stack2.controls if str(getattr(b, "key", "")).startswith("card")]) == 3
-        assert len(collection.load().cards) == 13
+        assert len(collection.load().pending) == 3
     asyncio.run(go())
 
 
@@ -209,5 +234,25 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
         assert home.controls[0].controls[0].value == "2 photos in your sights"
         assert page.views == []
         await home.controls[-2].on_click(None)                   # Take a look
-        assert cards.content.controls[1].value == "2" and best.visible
+        assert cards.content.controls[1].value == "0" and not best.visible   # nothing saved yet
+        circ = page.controls[0].content.content.controls[0]
+        stack = circ.controls[2].content
+        front = [b for b in stack.controls if getattr(b, "key", "") == "card0"][0]
+        front.on_long_press(None)
+        page.dialogs[-1].content.content.controls[1].on_click(None)          # Save to my collection
+        assert cards.content.controls[1].value == "1" and best.visible
+        # share the card: the phone's share sheet gets a card picture
+        sent = []
+        async def fake_share(self, files, **kw): sent.append((files, kw)); return None
+        monkeypatch.setattr(ft.Share, "share_files", fake_share)
+        front.on_long_press(None)
+        menu = page.dialogs[-1].content.content.controls
+        assert menu[1].value == "Saved in your collection"
+        menu[2].on_click(None)                                              # Share
+        page.dialogs[-1].content.content.controls[2].on_click(None)         # Share the card
+        for _ in range(40):
+            await asyncio.sleep(0.05)
+            if sent: break
+        f = sent[0][0][0]
+        assert f.name == "good-eye-card.jpg" and f.data[:2] == b"\xff\xd8"
     asyncio.run(go())

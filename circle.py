@@ -68,6 +68,14 @@ def tier_frame(tier, color, k, content=None, **kw):
     return ft.Container(content, **kw)
 
 
+def kept_badge(k):
+    return ft.Container(ft.Row([ft.Icon(ft.Icons.CHECK, color="#3CD282", size=14 * k),
+                                ft.Text("Saved", color="#3CD282", size=12 * k, weight=ft.FontWeight.BOLD)],
+                               spacing=3 * k, tight=True),
+                        bgcolor="#14462E", border=ft.Border.all(1.5, "#3CD282"), border_radius=20 * k,
+                        padding=ft.Padding.symmetric(vertical=2 * k, horizontal=8 * k))
+
+
 def card_face(c, st, tier_color, width, on_photo=None, big=False):
     """The front of one card. `width` sets every size so the card looks the same at any scale."""
     k = width / 320
@@ -85,6 +93,8 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
         head = ft.Row([head, badge], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
     else:
         head = ft.Text(c.source.name, color=SUB, size=14 * k, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
+    if getattr(c, "kept", False):                  # saved cards say so, top right
+        head = ft.Row([head, kept_badge(k)], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
     tier = c.tier if st.rarities else ""
     inner_photo = ft.Container(
         image=ft.DecorationImage(src=preview_of(c.output), fit=ft.BoxFit.COVER),
@@ -147,9 +157,9 @@ def silver_frame(content, width, height):
 
 
 class CardCircle:
-    def __init__(self, page, cards, settings, tier_color, open_photo, on_summary, width=None):
+    def __init__(self, page, cards, settings, tier_color, open_photo, on_summary, width=None, on_hold=None):
         self.page, self.cards, self.st, self.tc = page, cards, settings, tier_color
-        self.open_photo, self.on_summary = open_photo, on_summary
+        self.open_photo, self.on_summary, self.on_hold = open_photo, on_summary, on_hold
         self.n = len(cards)
         W = width or (page.width if isinstance(getattr(page, "width", None), (int, float)) and page.width else 400)
         W = min(W, 520)
@@ -171,7 +181,8 @@ class CardCircle:
                                width=self.cw, height=self.ch,
                                animate_position=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT),
                                animate_scale=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT),
-                               on_click=lambda e, i=i: self.tap(i))
+                               on_click=lambda e, i=i: self.tap(i),
+                               on_long_press=lambda e, i=i: self.hold(i))
             self.faces.append(face); self.backs.append(back); self.boxes.append(box); self.dims.append(dim)
         self.glow = ft.Container(width=self.cw * 1.1, height=self.ch * 1.05, left=self.cx - self.cw * 0.55,
                                  top=self.cy - self.ch * 0.525, border_radius=self.cw,
@@ -202,7 +213,11 @@ class CardCircle:
             ft.GestureDetector(content=self.stack, on_horizontal_drag_end=self.swipe),
             self.dots,
             ft.Text("Swipe to turn the circle", color=TXT, weight=ft.FontWeight.W_600, text_align=ft.TextAlign.CENTER),
-            ft.Text("Tap the front card to open it", color=SUB, size=13, text_align=ft.TextAlign.CENTER),
+            ft.Text("Tap the front card to open it. Hold a card to save or delete it.", color=SUB, size=13,
+                    text_align=ft.TextAlign.CENTER),
+            ft.Container(ft.Text("Cards you don't save are deleted when you leave. Your original photos stay.",
+                                 color="#FFC440", size=13, text_align=ft.TextAlign.CENTER),
+                         padding=ft.Padding.symmetric(horizontal=16)),
         ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
         self.layout(first=True)
         self._task = None
@@ -239,6 +254,19 @@ class CardCircle:
 
     def front(self):
         return round(self.pos) % self.n
+
+    def hold(self, i):
+        if self.on_hold:
+            self.on_hold(self.cards[i], i)
+
+    def refresh_card(self, i):
+        """Redraws one card face, for example after it's saved."""
+        self.faces[i] = silver_frame(card_face(self.cards[i], self.st, self.tc, self.cw * 0.944), self.cw, self.ch)
+        self.layout()
+        try:
+            self.page.update()
+        except Exception:
+            pass
 
     # ---------- moving ----------
     def turn(self, d):

@@ -32,6 +32,7 @@ class Store:
     unlocked: list = field(default_factory=list)
     settings: Settings = field(default_factory=Settings)
     seen_secret: bool = False
+    pending: list = field(default_factory=list)   # polished copies not saved yet; cleared when kept or deleted
 
 
 def data_dir() -> Path:
@@ -45,7 +46,7 @@ def load(path: Path | None = None) -> Store:
         return Store()
     raw = json.loads(path.read_text(encoding="utf-8"))
     s = Store(cards=raw.get("cards", []), unlocked=raw.get("unlocked", []),
-              seen_secret=raw.get("seen_secret", False))
+              seen_secret=raw.get("seen_secret", False), pending=raw.get("pending", []))
     raw_set = raw.get("settings", {})
     s.settings = Settings(**{k: v for k, v in raw_set.items() if k in Settings.__annotations__})
     if raw_set.get("version", 1) < 2:      # tips used to start off; they now start on
@@ -76,6 +77,52 @@ def add_cards(store: Store, new_cards) -> dict:
     if first_secret:
         store.seen_secret = True
     return {"unlocked": earned, "first_masterpiece": first_secret}
+
+
+def is_copy(path) -> bool:
+    """Only Good Eye's own polished copies can ever be deleted, never an original photo."""
+    return Path(str(path)).name.endswith("_goodeye.jpg")
+
+
+def add_pending(store: Store, new_cards) -> None:
+    """New cards wait here until they're kept; ones never kept are deleted."""
+    for c in new_cards:
+        if c.skipped is None and c.output and str(c.output) not in store.pending:
+            store.pending.append(str(c.output))
+
+
+def keep(store: Store, card) -> dict:
+    """Saves one card into the collection."""
+    p = str(card.output)
+    if p in store.pending:
+        store.pending.remove(p)
+    if any(c["path"] == p for c in store.cards):
+        return {"unlocked": [], "first_masterpiece": False}
+    return add_cards(store, [card])
+
+
+def delete_copy(store: Store, path) -> bool:
+    """Deletes one polished copy (and its card). The original photo is never touched."""
+    p = str(path)
+    if p in store.pending:
+        store.pending.remove(p)
+    store.cards = [c for c in store.cards if c["path"] != p]
+    if not is_copy(p):
+        return False
+    try:
+        Path(p).unlink()
+    except FileNotFoundError:
+        pass
+    return True
+
+
+def purge_pending(store: Store) -> int:
+    """Copies left unsaved when the app last closed are deleted on the next start."""
+    n = 0
+    for p in list(store.pending):
+        n += delete_copy(store, p)
+    store.pending = []
+    return n
 
 
 def next_unlock(store: Store):
