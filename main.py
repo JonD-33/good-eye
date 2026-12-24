@@ -170,7 +170,10 @@ async def main(page: ft.Page):
         files = await picker.pick_files(allow_multiple=True, file_type=ft.FilePickerFileType.IMAGE)
         if not files:
             return
-        chosen = [f.path for f in files if f.path]
+        await add_paths([f.path for f in files if f.path])
+
+    async def add_paths(chosen):
+        """Puts these photos in your sights: the count line, the photos and the looks."""
         state["paths"] = chosen[:MAX_PHOTOS]
         n = len(state["paths"])
         count.value = f"{n} photo{'s' if n != 1 else ''} in your sights"
@@ -251,7 +254,6 @@ async def main(page: ft.Page):
     auto_sw.on_change = auto_changed
 
     home_scroll = ft.Column(scroll=ft.ScrollMode.AUTO, spacing=14, expand=True, controls=[
-        ft.Row([ft.Image(src="icon.png", width=40, height=40), ft.Text("Good Eye", size=24, weight=ft.FontWeight.BOLD, color=TXT)]),
         count,
         ft.OutlinedButton("Choose photos", icon=ft.Icons.PHOTO_LIBRARY, on_click=pick),
         bank,
@@ -408,7 +410,7 @@ async def main(page: ft.Page):
 
     def add_group(cards):
         state["groups"].append(cards); state["cards"].extend(cards)
-        news = collection.add_cards(store, cards); collection.save(store)
+        news = collection.add_cards(store, cards); collection.save(store); refresh_bar()
         state["news"]["unlocked"] = state["news"].get("unlocked", []) + news.get("unlocked", [])
         if news.get("first_masterpiece"):
             state["news"]["first_masterpiece"] = True
@@ -514,7 +516,15 @@ async def main(page: ft.Page):
             sw("Shooting tips", "shooting_tips", "Ideas to make each photo even better. Turn them off any time."),
             sw("Best of a burst", "blink_blur_check", "Marks the best shot when you took several near-same ones."),
             sw("Golden hour check", "golden_hour_check", "Uses the photo's own time and place, worked out on your phone."),
-            ft.Text("Saved and shared photos are always plain photos, never cards.", color=SUB, size=12)])
+            ft.Text("Saved and shared photos are always plain photos, never cards.", color=SUB, size=12),
+            ft.Text("How Good Eye works", color=TXT, size=18, weight=ft.FontWeight.W_600),
+            ft.Text("Pick photos or take new ones with the camera at the top. Tap Take a look, and each photo "
+                    "is polished and scored out of 100: up to 90 for how well it's taken, plus up to 10 bonus "
+                    "points for something special, like golden hour or a smile.", color=SUB, size=13),
+            ft.Text("The score sets the card's gem: Quartz under 60, Sapphire 60, Emerald 70, Ruby 80, "
+                    "Diamond 90 and Masterpiece 97 and up. Your originals are never changed.", color=SUB, size=13),
+            ft.Text("At the top, the trophy shows your best score and opens that photo, and the card count "
+                    "opens your collection.", color=SUB, size=13)])
 
     def nav_change(e):
         i = e.control.selected_index
@@ -527,6 +537,101 @@ async def main(page: ft.Page):
             home._has_button = True
         home.expand = True
         return home
+
+    # ---------- app bar: emblem and name, best score, card count, camera ----------
+    best_text = ft.Text("", color="#FFC440", weight=ft.FontWeight.BOLD, size=14)
+    count_text = ft.Text("0", color=TXT, weight=ft.FontWeight.W_600, size=14)
+    best_pill = ft.Container(ft.Row([ft.Icon(ft.Icons.EMOJI_EVENTS, color="#FFC440", size=18), best_text], spacing=4,
+                                    tight=True),
+                             bgcolor=PANEL, border=ft.Border.all(1, "#34384A"), border_radius=18,
+                             padding=ft.Padding.symmetric(horizontal=10, vertical=6), tooltip="Your best score",
+                             on_click=lambda e: open_best())
+    cards_pill = ft.Container(ft.Row([ft.Icon(ft.Icons.FILTER_NONE, color=TXT, size=16), count_text], spacing=6,
+                                     tight=True),
+                              bgcolor=PANEL, border=ft.Border.all(1, "#34384A"), border_radius=18,
+                              padding=ft.Padding.symmetric(horizontal=10, vertical=6), tooltip="Your cards",
+                              on_click=lambda e: go_tab(1))
+    phone = str(getattr(page, "platform", "")).lower()
+    camera_btn = ft.Container(ft.Icon(ft.Icons.PHOTO_CAMERA, color="white", size=22), width=44, height=44,
+                              border_radius=22, gradient=GRAD, alignment=ft.Alignment(0, 0), tooltip="Take a photo",
+                              visible=("android" in phone or "ios" in phone), on_click=lambda e: page.run_task(open_camera))
+    wordmark = ft.Text("GOOD EYE", size=20, weight=ft.FontWeight.W_800, style=ft.TextStyle(
+        letter_spacing=1, foreground=ft.Paint(gradient=ft.PaintLinearGradient((0, 0), (110, 0), ["#C8BEFF", CYAN]))))
+
+    def refresh_bar():
+        best = max((c for c in store.cards), key=lambda c: c.get("score", 0), default=None)
+        best_pill.visible = best is not None
+        best_text.value = str(best["score"]) if best else ""
+        count_text.value = str(len(store.cards))
+
+    def open_best():
+        best = max(store.cards, key=lambda c: c.get("score", 0), default=None)
+        if best:
+            open_photo(best["path"])
+
+    def go_tab(i):
+        nav_bar.selected_index = i
+        show([home_screen, collection_view, settings_view][i]())
+
+    app_bar = ft.AppBar(
+        automatically_imply_leading=False, bgcolor=BG, elevation=0, toolbar_height=84, title_spacing=16,
+        title=ft.Column([
+            ft.Row([ft.Image(src="icon.png", width=40, height=40),
+                    ft.Column([wordmark, ft.Text("photo grader", size=11, color=SUB)], spacing=0, tight=True),
+                    ft.Container(expand=True), best_pill, cards_pill, camera_btn], spacing=8,
+                   vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            ft.Container(height=2, gradient=GRAD)], spacing=10, tight=True))
+    refresh_bar()
+
+    async def open_camera(e=None):
+        """The phone camera inside Good Eye. Every photo you take goes into your sights."""
+        import flet_camera as fc
+        import time
+        shots = []
+        taken = ft.Text("Take as many as you like", color="white")
+        cam = fc.Camera(expand=True, preview_enabled=True)
+        note = ft.Text("", color="#FFC440", visible=False, text_align=ft.TextAlign.CENTER)
+
+        async def shoot(e):
+            try:
+                data = await cam.take_picture()
+            except Exception:
+                return
+            folder = collection.data_dir() / "camera"
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"goodeye_{time.strftime('%Y%m%d_%H%M%S')}_{len(shots)}.jpg"
+            path.write_bytes(data)
+            shots.append(str(path))
+            taken.value = f"{len(shots)} taken"
+            page.update()
+
+        async def done(e):
+            page.views.pop()
+            if shots:
+                await add_paths(state["paths"] + shots)
+            go_tab(0)
+            page.update()
+
+        shutter = ft.Container(width=76, height=76, border_radius=38, bgcolor="white",
+                               border=ft.Border.all(5, "#7C5CFF"), on_click=shoot)
+        page.views.append(ft.View(route="/camera", bgcolor="black", padding=0, controls=[
+            ft.Stack([cam, ft.Container(note, alignment=ft.Alignment(0, 0), padding=30)], expand=True),
+            ft.Container(ft.Row([ft.TextButton("Done", on_click=done), shutter, taken],
+                                alignment=ft.MainAxisAlignment.SPACE_AROUND,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER), padding=16, bgcolor="black")]))
+        page.update()
+        try:
+            cams = await cam.get_available_cameras()
+            back = [c for c in cams if c.lens_direction == fc.CameraLensDirection.BACK] or cams
+            if not back:
+                raise RuntimeError("no camera")
+            # the phone asks once for camera access the first time this runs
+            await cam.initialize(back[0], fc.ResolutionPreset.VERY_HIGH, enable_audio=False)
+        except Exception:
+            note.value = ("Good Eye can't open the camera. If you said no to camera access, you can allow it in "
+                          "your phone's Settings, under Apps, Good Eye, Permissions.")
+            note.visible = True
+            page.update()
 
     nav_bar = ft.NavigationBar(bgcolor=PANEL, on_change=nav_change, destinations=[
         ft.NavigationBarDestination(icon=ft.Icons.REMOVE_RED_EYE, label="Take a look"),
@@ -541,6 +646,7 @@ async def main(page: ft.Page):
         await asyncio.sleep(splash_secs)
         page.padding = 16
     page.navigation_bar = nav_bar
+    page.appbar = app_bar
     show(home_screen())
 
 

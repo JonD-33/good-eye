@@ -140,9 +140,9 @@ def test_home_filter_preview_and_button_stay_put(tmp_path, monkeypatch):
         home = page.controls[0].content.content
         scroll, button = home.controls[0], home.controls[-2]
         assert "Take a look" in button.content.controls[0].value and not scroll.controls[-1].visible is False
-        choose = scroll.controls[2]
+        choose = scroll.controls[1]
         await choose.on_click(None)
-        bank, looks = scroll.controls[3], scroll.controls[8]
+        bank, looks = scroll.controls[2], scroll.controls[7]
         assert len(bank.controls) == 5 and len(looks.controls) == 8          # all eight looks fit, 4 to a row
         before = bank.controls[0].content.src
         assert isinstance(looks.controls[1].content.controls[0].content.src, bytes)   # each look previews the photo
@@ -159,7 +159,7 @@ def test_home_filter_preview_and_button_stay_put(tmp_path, monkeypatch):
         assert bank.controls[2].border.top.color != "transparent" and bank.controls[0].border.top.color == "transparent"
         assert looks.controls[2].content.controls[0].content.src != first_chip   # the looks now show that photo
         # Good Eye Auto off: your own changes appear and show on the photos
-        auto, panel = scroll.controls[4].content.controls[1], scroll.controls[5]
+        auto, panel = scroll.controls[3].content.controls[1], scroll.controls[4]
         assert not panel.visible
         auto.value = False; auto.on_change(None); await asyncio.sleep(0.5)
         assert panel.visible
@@ -169,4 +169,45 @@ def test_home_filter_preview_and_button_stay_put(tmp_path, monkeypatch):
         await bright.on_change_end(types.SimpleNamespace(control=bright)); await asyncio.sleep(0.3)
         assert bank.controls[2].content.src != shown
         assert home.controls[-2] is button
+    asyncio.run(go())
+
+
+def test_app_bar_and_camera(tmp_path, monkeypatch):
+    """The app bar shows your best score and card count; the camera adds each shot to your sights."""
+    import io
+    import main as app
+    fc = pytest.importorskip("flet_camera")
+    from PIL import Image
+    buf = io.BytesIO(); scene(sx=.33, sy=.33).save(buf, "JPEG"); shot = buf.getvalue()
+
+    async def cams(self):
+        return [types.SimpleNamespace(lens_direction=fc.CameraLensDirection.BACK, name="back")]
+    async def init(self, *a, **k): return None
+    async def take(self): return shot
+    monkeypatch.setattr(fc.Camera, "get_available_cameras", cams)
+    monkeypatch.setattr(fc.Camera, "initialize", init)
+    monkeypatch.setattr(fc.Camera, "take_picture", take)
+    monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("GOODEYE_SPLASH_SECONDS", "0")
+
+    async def go():
+        page = FakePage(); page.platform = "android"
+        await app.main(page)
+        row = page.appbar.title.controls[0]
+        best, cards, camera = row.controls[3], row.controls[4], row.controls[5]
+        assert camera.visible and not best.visible and cards.content.controls[1].value == "0"
+        camera.on_click(None); await asyncio.sleep(0.2)
+        assert len(page.views) == 1
+        view = page.views[-1]
+        assert view.route == "/camera"
+        bar = view.controls[1].content
+        shutter = bar.controls[1]
+        await shutter.on_click(None); await shutter.on_click(None)
+        assert bar.controls[2].value == "2 taken"
+        await bar.controls[0].on_click(None)                     # Done
+        home = page.controls[0].content.content
+        assert home.controls[0].controls[0].value == "2 photos in your sights"
+        assert page.views == []
+        await home.controls[-2].on_click(None)                   # Take a look
+        assert cards.content.controls[1].value == "2" and best.visible
     asyncio.run(go())

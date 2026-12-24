@@ -8,6 +8,7 @@ license = "MIT"
 authors = [{ name = "FJD" }]
 dependencies = [
   "flet==1.1.4",
+  "flet-camera==1.1.4",   # Flet's own camera control (Android and iPhone only)
   "pillow",
   "numpy",
 ]
@@ -25,3 +26,6 @@ org = "io.github.jond33"
 path = "."
 exclude = ["tests", ".github", "tools"]
 
+
+[tool.flet.android.permission]
+"android.permission.CAMERA" = true
