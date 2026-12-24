@@ -89,7 +89,9 @@ class CardCircle:
         W = min(W, 520)
         self.W = W
         self.cw = W * 0.6; self.ch = self.cw * 1.5
-        self.R = W * 0.78; self.lift = self.cw * 0.44
+        # ring width for this many cards (on a 540-wide screen): small batches sit closer so every card shows
+        ring = {1: 0, 2: 0, 3: 230, 4: 240, 5: 330}.get(self.n, 420 if self.n <= 8 else 460)
+        self.R = W * ring / 540; self.lift = self.cw * 0.44
         self.H = self.ch + self.lift + self.cw * 0.25
         self.cx = W / 2; self.cy = self.H - self.ch / 2 - 6
         self.pos = 0
@@ -103,7 +105,6 @@ class CardCircle:
                                width=self.cw, height=self.ch,
                                animate_position=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT),
                                animate_scale=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT),
-                               animate_opacity=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT),
                                on_click=lambda e, i=i: self.tap(i))
             self.faces.append(face); self.backs.append(back); self.boxes.append(box); self.dims.append(dim)
         self.glow = ft.Container(width=self.cw * 1.1, height=self.ch * 1.05, left=self.cx - self.cw * 0.55,
@@ -132,13 +133,9 @@ class CardCircle:
     # ---------- placing the cards on the ring ----------
     def layout(self, first=False):
         order = []
-        slots = max(self.n, 7)          # any number of cards: the ring always shows 7 places, the rest wait out of sight
-        for i, box in enumerate(self.boxes):
-            dd = (i - self.pos + self.n / 2) % self.n - self.n / 2
-            a = dd * 2 * math.pi / slots
+        for i, box in enumerate(self.boxes):     # every card in the batch sits on the ring, evenly spaced
+            a = (i - self.pos) * 2 * math.pi / self.n
             z = math.cos(a)
-            box.opacity = 0 if abs(dd) > 3.4 else 1
-            box.visible = abs(dd) <= 4.5
             x = self.cx + math.sin(a) * self.R * (1.0 if z > 0 else 1.0 + 0.12 * (-z))
             y = self.cy - (1 - z) * self.lift
             sc = 0.38 + 0.62 * ((z + 1) / 2) ** 2
@@ -157,7 +154,7 @@ class CardCircle:
         c = self.cards[front]
         col = self.tc.get(c.tier, "#7C5CFF") if self.st.rarities else "#7C5CFF"
         self.glow.shadow = ft.BoxShadow(blur_radius=90, spread_radius=10, color=ft.Colors.with_opacity(0.45, col))
-        if self.n <= 12:
+        if self.n <= 12:   # a batch is at most 10, so this is the normal case
             self.dots.controls = [ft.Container(width=22 if k == front else 10, height=5,
                                                bgcolor="#26C6FA" if k == front else "#3C4054") for k in range(self.n)]
         else:                           # too many for dots: say where you are instead

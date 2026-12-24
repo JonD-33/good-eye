@@ -53,7 +53,8 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
         progress: Callable[[int, int, Card], None] | None = None) -> list[Card]:
     opts = opts or Options()
     paths = [Path(p) for p in paths]
-    images = [photoio.open_photo(p) for p in paths]
+    # small copies for scoring and the near-same check; the full photo is opened only to polish it
+    images = [photoio.open_small(p) for p in paths]
     skip: dict[int, str] = {}
     if opts.blink_blur_check and len(images) > 1:
         for group in duplicates.bursts(images):
@@ -75,15 +76,18 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
         else:
             s = opts.settings if not opts.auto else polish.Settings(strength=opts.settings.strength,
                                                                      straighten=opts.settings.straighten)
-            res = polish.polish(im, s)
+            full = photoio.open_photo(p)
+            res = polish.polish(full, s, preview=im)
             out_im = filters.apply(res.image, opts.filter_name, opts.filter_strength)
-            after = metrics.rate(res.image, gh)          # filters change the look, not the score
+            small_after = res.image.copy(); small_after.thumbnail((1024, 1024))
+            after = metrics.rate(small_after, gh)        # filters change the look, not the score
             t = rarity.tier(after)
             out_dir = opts.out_dir or (p.parent / "Polished")
             out_dir.mkdir(parents=True, exist_ok=True)
             out = out_dir / (p.stem + "_goodeye.jpg")
             out_im.save(out, quality=94)
             changes = list(res.changes)
+            del full, out_im, res
             if gh:
                 changes.append(("Golden hour light", "taken near sunrise or sunset, so it gets a light bonus"))
             card = Card(p, out, before.score, max(after.score, before.score), t, rarity.STARS[t], changes, gh,

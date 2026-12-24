@@ -64,18 +64,18 @@ def test_main_flow(tmp_path, monkeypatch):
     assert len(list((tmp_path / "Polished").iterdir())) == 2
 
 
-def test_circle_any_number_of_cards():
-    """The circle takes however many cards were polished, not a fixed number."""
-    import types as t
+def test_circle_holds_the_whole_batch():
+    """Every polished photo of the batch (up to 10) is a card on the ring, evenly spaced."""
+    import types as t, math
     from circle import CardCircle
     from goodeye.collection import Settings
-    cards = [t.SimpleNamespace(tier="Sapphire", stars=2, output=f"x{i}.jpg", source=t.SimpleNamespace(name=f"x{i}.jpg"),
-                               after=80, before=60, changes=[("Light", "brighter")], golden_hour=None, tip=None)
-             for i in range(23)]
-    circ = CardCircle(FakePage(), cards, Settings(), {"Sapphire": "#5055EB"}, lambda p: None, lambda: None, width=400)
-    assert len(circ.boxes) == 23 and circ.dots.controls[0].value == "1 of 23"
-    shown = [b for b in circ.boxes if b.opacity == 1]
-    assert len(shown) == 7                       # front, 3 each side; the rest wait out of sight
-    for _ in range(30):
-        circ.turn(1)
-    assert circ.front() == 30 % 23
+    for n in (2, 3, 7, 10):
+        cards = [t.SimpleNamespace(tier="Sapphire", stars=2, output=f"x{i}.jpg", source=t.SimpleNamespace(name=f"x{i}.jpg"),
+                                   after=80, before=60, changes=[("Light", "brighter")], golden_hour=None, tip=None)
+                 for i in range(n)]
+        circ = CardCircle(FakePage(), cards, Settings(), {"Sapphire": "#5055EB"}, lambda p: None, lambda: None, width=400)
+        assert len(circ.boxes) == n and len(circ.dots.controls) == n
+        assert all(b.visible is not False and b.opacity in (None, 1) for b in circ.boxes)
+        for _ in range(n + 1):
+            circ.turn(1)
+        assert circ.front() == (n + 1) % n

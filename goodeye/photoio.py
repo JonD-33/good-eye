@@ -42,6 +42,26 @@ def open_photo(path) -> Image.Image:
     return im.convert("RGB")
 
 
+def open_small(path, side: int = 1024) -> Image.Image:
+    """A quick, small upright copy for scoring and the near-same check (JPEGs decode at reduced size)."""
+    from pathlib import Path
+    if Path(path).suffix.lower() in RAW_EXT:
+        if rawpy is None:
+            raise ValueError("RAW photos need the Windows version of Good Eye")
+        with rawpy.imread(str(path)) as raw:
+            im = Image.fromarray(raw.postprocess(use_camera_wb=True, half_size=True))
+    else:
+        im = Image.open(path)
+        try:
+            im.draft("RGB", (side, side))
+        except Exception:
+            pass
+        im = ImageOps.exif_transpose(im)
+    im = im.convert("RGB")
+    im.thumbnail((side, side))
+    return im
+
+
 def _dms(v, ref) -> float | None:
     try:
         deg = float(v[0]) + float(v[1]) / 60 + float(v[2]) / 3600

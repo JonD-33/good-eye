@@ -10,6 +10,7 @@ BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
 VIOLET = "#7C5CFF"; CYAN = "#26C6FA"
 TIER_COLOR = {"Quartz": "#F5F5FA", "Sapphire": "#5055EB", "Emerald": "#19AF5F",
               "Ruby": "#F03250", "Diamond": "#FFFFFF", "Masterpiece": "#FFFFFF"}
+MAX_PHOTOS = 10   # one batch: keeps the wait short on a phone
 GRAD = ft.LinearGradient(begin=ft.Alignment(-1, 0), end=ft.Alignment(1, 0), colors=[VIOLET, CYAN])
 
 
@@ -63,9 +64,12 @@ async def main(page: ft.Page):
         files = await picker.pick_files(allow_multiple=True, file_type=ft.FilePickerFileType.IMAGE)
         if not files:
             return
-        state["paths"] = [f.path for f in files if f.path]
+        chosen = [f.path for f in files if f.path]
+        state["paths"] = chosen[:MAX_PHOTOS]
         n = len(state["paths"])
         count.value = f"{n} photo{'s' if n != 1 else ''} to polish"
+        if len(chosen) > MAX_PHOTOS:
+            count.value += f" (Good Eye polishes up to {MAX_PHOTOS} at a time, so it took the first {MAX_PHOTOS})"
         bank.controls = [ft.Image(src=p, fit=ft.BoxFit.COVER, border_radius=10) for p in state["paths"][:12]]
         page.update()
 

@@ -36,9 +36,11 @@ def _auto(a: np.ndarray) -> Settings:
     return Settings(light=light, warmth=warmth, contrast=contrast, sharpen=0.8)
 
 
-def polish(im: Image.Image, s: Settings | None = None) -> Result:
+def polish(im: Image.Image, s: Settings | None = None, preview: Image.Image | None = None) -> Result:
+    """Polish a photo. `preview` is an optional small copy of it, used to decide the changes quickly."""
     s = s or Settings()
-    auto = _auto(_small(im))
+    small = _small(preview if preview is not None else im)
+    auto = _auto(small)
     k = STRENGTH.get(s.strength, 1.0)
     light = auto.light if s.light is None else s.light
     warmth = auto.warmth if s.warmth is None else s.warmth
@@ -47,24 +49,28 @@ def polish(im: Image.Image, s: Settings | None = None) -> Result:
     changes = []
     out = im.convert("RGB")
     if s.straighten:
-        tilt = horizon_tilt(_small(out))
+        tilt = horizon_tilt(small)
         if 0.5 <= abs(tilt) <= 10:
             out = _straighten(out, tilt)
             changes.append((f"Straightened {abs(tilt):.1f}°", "the horizon was tilted"))
-    a = np.asarray(out, dtype=np.float32)
+    # light, warmth and contrast are one lookup table per colour, applied in a single fast pass
+    gain = [1.0, 1.0, 1.0]
     if abs(light) > 0.05:
-        a = a * (2 ** (light * k))
+        gain = [g * 2 ** (light * k) for g in gain]
         changes.append((f"{'Brightened' if light > 0 else 'Darkened'} {light * k:+.1f} stop",
                         "the photo was dark overall" if light > 0 else "the photo was too bright"))
     if abs(warmth) > 0.05:
         w = warmth * k
-        a[..., 0] *= 1 + w * 0.12; a[..., 2] *= 1 - w * 0.12
+        gain[0] *= 1 + w * 0.12; gain[2] *= 1 - w * 0.12
         changes.append((f"{'Warmed' if w > 0 else 'Cooled'}", "the colours leaned blue" if w > 0 else "the colours leaned yellow"))
     c = 1 + (contrast - 1) * k
     if abs(c - 1) > 0.02:
-        a = (a - 128) * c + 128
         changes.append((f"Contrast {c:.2f}x", "the photo looked flat" if c > 1 else "the photo was harsh"))
-    out = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    else:
+        c = 1.0
+    x = np.arange(256, dtype=np.float32)
+    lut = np.concatenate([np.clip((x * g - 128) * c + 128, 0, 255) for g in gain]).astype(np.uint8)
+    out = out.point(lut.tolist())
     if sharpen > 0:
         out = out.filter(ImageFilter.UnsharpMask(radius=1.6, percent=int(60 * sharpen * k), threshold=3))
     return Result(out, changes)
