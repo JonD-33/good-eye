@@ -154,3 +154,18 @@ def test_manual_controls_move_the_right_way():
     sat = lambda a: (a.max(2) - a.min(2)).mean()
     vib = np.asarray(polish.polish(im, polish.Settings(manual=True, vibrance=0.8)).image, float)
     assert sat(vib) > sat(base)
+
+
+def test_card_backs(tmp_path):
+    from PIL import Image
+    from goodeye import cardbacks, cardimage, collection
+    assert cardbacks.DEFAULT == "Indigo" and collection.Settings().card_back == "Indigo"
+    assert cardbacks.pick("Nope") == "Indigo"
+    assert {"Clear", "White", "Black", "Red", "Orange", "Yellow", "Green", "Blue", "Violet"} <= set(cardbacks.BACKS)
+    p = tmp_path / "p.jpg"; Image.new("RGB", (400, 300), (90, 140, 200)).save(p)
+    for name in cardbacks.BACKS:                       # every back draws a shareable card, Clear included
+        im = cardimage.render(str(p), "Ruby", 86, 65, back=name, width=540)
+        assert im.size[0] == 540
+    s = collection.Store(); s.settings.card_back = "Yellow"
+    collection.save(s, tmp_path / "g.json")
+    assert collection.load(tmp_path / "g.json").settings.card_back == "Yellow"

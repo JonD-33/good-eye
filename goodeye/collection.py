@@ -24,6 +24,7 @@ class Settings:
     golden_hour_check: bool = True
     home_lat: float | None = None
     home_lon: float | None = None
+    card_back: str = "Indigo"         # the inside of the cards; see goodeye/cardbacks.py
 
 
 @dataclass

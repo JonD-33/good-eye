@@ -4,7 +4,8 @@ import asyncio
 import os
 import flet as ft
 from goodeye import session, filters, rarity, polish, collection
-from circle import CardCircle, tier_name, silver_frame, preview_of, CARD_BG
+from circle import CardCircle, tier_name, silver_frame, preview_of, card_bg, plate
+from goodeye import cardbacks
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
 VIOLET = "#7C5CFF"; CYAN = "#26C6FA"
@@ -498,7 +499,8 @@ async def main(page: ft.Page):
     async def share_card(path, tier, score, before=None):
         from goodeye import cardimage
         icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
-        data = await asyncio.to_thread(cardimage.render_jpeg, str(path), tier, score, before, icon)
+        data = await asyncio.to_thread(cardimage.render_jpeg, str(path), tier, score, before, icon,
+                                       back=store.settings.card_back)
         try:
             await sharer.share_files([ft.ShareFile.from_bytes(data, mime_type="image/jpeg", name="good-eye-card.jpg")],
                                      text=f"My {tier} card, score {score}, from Good Eye")
@@ -707,16 +709,17 @@ async def main(page: ft.Page):
             ft.ProgressBar(value=min(1, nxt[3] / nxt[2]), color=TIER_COLOR[nxt[1]], bgcolor="#2C2F40")]),
             bgcolor=PANEL, border_radius=16, padding=14)] if nxt else [])
         def mini_card(c):
-            """A small copy of the approved card: square corners, bold silver frame, indigo inside,
-            the tier colour only on the name."""
+            """A small copy of the approved card: square corners, bold silver frame, the card back picked in
+            Settings (indigo by default), the tier colour only on the name."""
             t = c["tier"]; col = TIER_COLOR[t]; k = 0.4
-            head = ft.Row([tier_name(t, col, 10),
-                           ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=8) for _ in range(rarity.STARS[t])],
-                                  spacing=0)], spacing=3)
+            head = plate(ft.Row([tier_name(t, col, 10),
+                                 ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=8) for _ in range(rarity.STARS[t])],
+                                        spacing=0)], spacing=3, tight=True), pad=ft.Padding.symmetric(vertical=1, horizontal=4))
             photo = ft.Container(image=ft.DecorationImage(src=preview_of(c["path"]), fit=ft.BoxFit.COVER), expand=True)
             face = ft.Container(ft.Column([head, photo,
-                                           ft.Text(str(c["score"]), color=TXT, size=14, weight=ft.FontWeight.BOLD)],
-                                          spacing=4), gradient=CARD_BG, padding=6, expand=True)
+                                           plate(ft.Text(str(c["score"]), color=TXT, size=14, weight=ft.FontWeight.BOLD),
+                                                 pad=ft.Padding.symmetric(vertical=0, horizontal=5))],
+                                          spacing=4), padding=6, expand=True, **card_bg(store.settings.card_back))
             box = silver_frame(face, None, None, edge=4)
             box.expand = True
             box.on_click = lambda e, p=c["path"]: open_photo(p)
@@ -744,9 +747,23 @@ async def main(page: ft.Page):
                 col.append(ft.Text(sub, color=SUB, size=12))
             return ft.Row([ft.Column(col, expand=True, spacing=2),
                            ft.Switch(value=getattr(st, attr), active_color=VIOLET, on_change=changed)])
+        def back_swatch(name):
+            on = cardbacks.pick(st.card_back) == name
+            def choose(e, n=name):
+                st.card_back = n; collection.save(store); show(settings_view())
+            sw_box = ft.Container(width=46, height=62, border=ft.Border.all(3 if on else 1, VIOLET if on else "#4A4E60"),
+                                  content=ft.Icon(ft.Icons.CHECK, color="white", size=20) if on else None,
+                                  alignment=ft.Alignment(0, 0), on_click=choose, **card_bg(name))
+            return ft.Column([sw_box, ft.Text(name, color=TXT if on else SUB, size=11)],
+                             horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=4, tight=True)
+        backs = ft.Column([ft.Text("Card back", color=TXT, size=16),
+                           ft.Text("The colour inside your cards. Indigo is the default.", color=SUB, size=12),
+                           ft.Row([back_swatch(n) for n in cardbacks.BACKS], wrap=True, spacing=10, run_spacing=10)],
+                          spacing=6)
         return ft.Column(scroll=ft.ScrollMode.AUTO, spacing=14, controls=[
             ft.Text("Settings", size=24, weight=ft.FontWeight.BOLD, color=TXT),
             ft.Text("Cards", color=TXT, size=18, weight=ft.FontWeight.W_600),
+            backs,
             sw("Card reveal", "card_reveal", "Turn it off for a plain grid of photos."),
             sw("Rarities and collecting", "rarities", "Turn it off to hide tiers and unlocks. Every filter stays available."),
             ft.Text("Photos", color=TXT, size=18, weight=ft.FontWeight.W_600),
