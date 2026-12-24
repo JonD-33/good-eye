@@ -80,36 +80,23 @@ def puck(scale, angle):
     return out
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from splash_camera import camera as _detailed_camera
+
+_CAM = None
+
+
 def camera(scale):
-    """A generic DSLR seen head-on (no brand), lens pointing at the viewer."""
-    w, h = int(420 * scale), int(300 * scale)
-    im = Image.new("RGBA", (w + 4, h + int(70 * scale)), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    top = int(70 * scale)
-    # prism hump and shutter button
-    d.polygon([(w * .33, top + 4), (w * .4, top - 52 * scale), (w * .6, top - 52 * scale), (w * .67, top + 4)], fill=(40, 41, 52), outline=(90, 92, 112))
-    d.rounded_rectangle([w * .12, top - 18 * scale, w * .24, top + 2], radius=int(6 * scale), fill=(40, 41, 50))
-    d.ellipse([w * .78, top - 16 * scale, w * .88, top + 2], fill=(60, 62, 72))
-    # body with grip (viewer's left)
-    d.rounded_rectangle([0, top, w, top + h], radius=int(34 * scale), fill=(34, 35, 44), outline=(90, 92, 112), width=max(2, int(3 * scale)))
-    d.rounded_rectangle([0, top, w * .22, top + h], radius=int(34 * scale), fill=(17, 18, 23))
-    for k in range(6):       # grip texture
-        y = top + h * .2 + k * h * .11
-        d.line([(w * .04, y), (w * .18, y)], fill=(34, 35, 44), width=max(1, int(3 * scale)))
-    d.ellipse([w * .82, top + h * .14, w * .9, top + h * .25], fill=(230, 120, 60))   # AF lamp
-    # lens: barrel rings, glass, reflections
-    cx, cy, R = w * .55, top + h * .52, h * .47
-    for k, (rr, col) in enumerate([(1.0, (12, 12, 16)), (.93, (44, 46, 56)), (.86, (20, 21, 26)),
-                                   (.78, (58, 60, 72)), (.7, (14, 14, 20)), (.6, (30, 24, 70))]):
-        d.ellipse([cx - R * rr, cy - R * rr, cx + R * rr, cy + R * rr], fill=col)
-    for k in range(36):      # focus ring ridges
-        a = k * math.pi / 18
-        d.line([(cx + math.cos(a) * R * .86, cy + math.sin(a) * R * .86),
-                (cx + math.cos(a) * R * .93, cy + math.sin(a) * R * .93)], fill=(70, 72, 86), width=max(1, int(2 * scale)))
-    d.ellipse([cx - R * .42, cy - R * .42, cx + R * .42, cy + R * .42], fill=(60, 40, 140))
-    d.ellipse([cx - R * .22, cy - R * .22, cx + R * .22, cy + R * .22], fill=(10, 8, 30))
-    d.ellipse([cx - R * .38, cy - R * .36, cx - R * .1, cy - R * .12], fill=(200, 200, 255, 170))
-    d.ellipse([cx + R * .14, cy + R * .16, cx + R * .24, cy + R * .26], fill=(150, 220, 255, 160))
-    return im, (cx, cy)
+    """The detailed pro camera seen head-on (no brand), lens pointing at the viewer.
+
+    Drawn once at full size, then scaled for each frame. Returns the image and the lens centre."""
+    global _CAM
+    if _CAM is None:
+        _CAM = _detailed_camera(940, 1000, with_center=True)
+    big, (gx, gy) = _CAM
+    k = 0.62 * scale            # body about as wide as the old drawing
+    im = big.resize((max(1, int(big.width * k)), max(1, int(big.height * k))), Image.LANCZOS)
+    return im, (gx * k, gy * k)
 
 
 SYMBOLS = ["star", "diamond", "dot", "spark", "hex", "frame", "bolt"]
