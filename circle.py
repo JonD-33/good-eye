@@ -7,8 +7,27 @@ each card slides, scales, squashes sideways and fades.
 from __future__ import annotations
 import asyncio
 import math
+import os
 import random
+import tempfile
 import flet as ft
+from PIL import Image
+
+PREVIEW_PX = 1000     # cards show a small copy so a big batch stays light on phone memory
+
+
+def preview_of(path):
+    """A small copy of a polished photo for its card (the full photo opens when you tap it)."""
+    path = str(path)
+    folder = os.path.join(tempfile.gettempdir(), "goodeye_previews"); os.makedirs(folder, exist_ok=True)
+    out = os.path.join(folder, f"{abs(hash((path, os.path.getmtime(path) if os.path.exists(path) else 0)))}.jpg")
+    if not os.path.exists(out):
+        try:
+            with Image.open(path) as im:
+                im.thumbnail((PREVIEW_PX, PREVIEW_PX)); im.convert("RGB").save(out, quality=88)
+        except Exception:
+            return path
+    return out
 
 TXT = "#ECEEF5"; SUB = "#969CB2"; PANEL = "#151720"
 SILVER = ["#8E929E", "#F4F5F8", "#A9ADB8", "#FFFFFF", "#7D818C", "#D9DCE3"]
@@ -26,7 +45,7 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
     else:
         head = ft.Text(c.source.name, color=SUB, size=14 * k, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
     photo = ft.Container(
-        image=ft.DecorationImage(src=str(c.output), fit=ft.BoxFit.COVER),
+        image=ft.DecorationImage(src=preview_of(c.output), fit=ft.BoxFit.COVER),
         height=width * 0.86, border=ft.Border.all(5 * k, color), on_click=on_photo)
     if big:
         photo.content = ft.Container(ft.Text("Tap photo to open", color="white", size=12),
