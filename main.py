@@ -8,7 +8,7 @@ from circle import CardCircle
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
 VIOLET = "#7C5CFF"; CYAN = "#26C6FA"
-TIER_COLOR = {"Quartz": "#F5F5FA", "Sapphire": "#5055EB", "Emerald": "#19AF5F",
+TIER_COLOR = {"Quartz": "#F5F5FA", "Sapphire": "#4FC3E8", "Emerald": "#19AF5F",
               "Ruby": "#F03250", "Diamond": "#FFFFFF", "Masterpiece": "#FFFFFF"}
 GROUP = 10         # cards per circle; bigger picks are polished in groups of 10
 MAX_PHOTOS = 50    # most photos in one pick

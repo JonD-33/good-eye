@@ -32,6 +32,40 @@ def preview_of(path):
 TXT = "#ECEEF5"; SUB = "#969CB2"; PANEL = "#151720"
 SILVER = ["#8E929E", "#F4F5F8", "#A9ADB8", "#FFFFFF", "#7D818C", "#D9DCE3"]
 SPEED = 450   # ms for one turn
+PEARL = ["#FFFFFF", "#FFC4E4", "#C4FFE8", "#D6C6FF", "#BEEAFF", "#FFFFFF"]     # Diamond shimmer
+SHINE = ["#C8CCD6", "#FFFFFF", "#A0A5B2", "#FFFFFF", "#D2D6DE"]                 # Masterpiece silver
+ELITE_GLOW = {"Diamond": ["#B3FFFFFF"], "Masterpiece": ["#CC7C5CFF", "#CC26C6FA"]}
+
+
+def tier_name(tier, color, size):
+    """The tier's name: plain colour, or for Diamond and Masterpiece the elite look
+    (pearly or white letters, a black felt-tip edge and a glow)."""
+    if tier not in ELITE_GLOW:
+        return ft.Text(tier.upper(), color=color, size=size, weight=ft.FontWeight.BOLD, no_wrap=True)
+    glow = ft.BoxShadow(blur_radius=size * 0.6, color=ELITE_GLOW[tier][0])
+    edge = ft.Text(tier.upper(), size=size, weight=ft.FontWeight.BOLD, no_wrap=True,
+                   style=ft.TextStyle(foreground=ft.Paint(color="black", stroke_width=size * 0.22,
+                                                          style=ft.PaintingStyle.STROKE,
+                                                          stroke_join=ft.StrokeJoin.ROUND)))
+    if tier == "Diamond":
+        fill = ft.Text(tier.upper(), size=size, weight=ft.FontWeight.BOLD, no_wrap=True,
+                       style=ft.TextStyle(shadow=glow, foreground=ft.Paint(gradient=ft.PaintLinearGradient(
+                           (0, 0), (size * 5, size), PEARL))))
+    else:
+        fill = ft.Text(tier.upper(), size=size, weight=ft.FontWeight.BOLD, no_wrap=True, color="white",
+                       style=ft.TextStyle(shadow=[ft.BoxShadow(blur_radius=size * 0.7, color=c) for c in ELITE_GLOW[tier]]))
+    return ft.Stack([edge, fill])
+
+
+def tier_frame(tier, color, k, content=None, **kw):
+    """A container whose edge is the tier colour; Diamond and Masterpiece get a shimmering edge and a glow."""
+    if tier in ELITE_GLOW:
+        kw["gradient"] = ft.LinearGradient(begin=ft.Alignment(-1, -1), end=ft.Alignment(1, 1),
+                                           colors=PEARL if tier == "Diamond" else SHINE)
+        kw["shadow"] = [ft.BoxShadow(blur_radius=18 * k, spread_radius=1 * k, color=c) for c in ELITE_GLOW[tier]]
+    else:
+        kw["bgcolor"] = color
+    return ft.Container(content, **kw)
 
 
 def card_face(c, st, tier_color, width, on_photo=None, big=False):
@@ -39,22 +73,27 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
     k = width / 320
     color = tier_color.get(c.tier, SUB) if st.rarities else SUB
     if st.rarities:
-        head = ft.Row([ft.Text(c.tier.upper(), color=color, size=21 * k, weight=ft.FontWeight.BOLD, no_wrap=True),
+        head = ft.Row([tier_name(c.tier, color, 21 * k),
                        ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=16 * k) for _ in range(c.stars)], spacing=0)],
-                      spacing=6 * k)
+                      spacing=8 * k)
     else:
         head = ft.Text(c.source.name, color=SUB, size=14 * k, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
-    photo = ft.Container(
+    tier = c.tier if st.rarities else ""
+    inner_photo = ft.Container(
         image=ft.DecorationImage(src=preview_of(c.output), fit=ft.BoxFit.COVER),
-        height=width * 0.86, border=ft.Border.all(5 * k, color), on_click=on_photo)
+        height=width * 0.86 - 10 * k, on_click=on_photo)
     if big:
-        photo.content = ft.Container(ft.Text("Tap photo to open", color="white", size=12),
-                                     bgcolor="#B30A0C14", padding=ft.Padding.symmetric(vertical=4, horizontal=10))
-        photo.alignment = ft.Alignment(1, 1); photo.padding = 8
+        inner_photo.content = ft.Container(ft.Text("Tap photo to open", color="white", size=12),
+                                           bgcolor="#B30A0C14", padding=ft.Padding.symmetric(vertical=4, horizontal=10))
+        inner_photo.alignment = ft.Alignment(1, 1); inner_photo.padding = 8
+    photo = tier_frame(tier, color, k, inner_photo, padding=5 * k)
+    photo.on_click = on_photo
     ring = 84 * k                                # score in a ring of the tier colour, at the left
-    score = ft.Row([ft.Container(ft.Text(str(c.after), size=36 * k, weight=ft.FontWeight.BOLD, color=TXT),
-                                 width=ring, height=ring, border_radius=ring, bgcolor="#0E0F16",
-                                 border=ft.Border.all(6 * k, color), alignment=ft.Alignment(0, 0)),
+    score_ring = tier_frame(tier, color, k,
+                            ft.Container(ft.Text(str(c.after), size=36 * k, weight=ft.FontWeight.BOLD, color=TXT),
+                                         bgcolor="#0E0F16", border_radius=ring, alignment=ft.Alignment(0, 0)),
+                            width=ring, height=ring, border_radius=ring, padding=6 * k)
+    score = ft.Row([score_ring,
                     ft.Column([ft.Text("score", color=SUB, size=14 * k),
                                ft.Container(ft.Text(f"+{c.after - c.before} from {c.before}", color="#5ADC8C", size=13 * k),
                                             bgcolor="#16462E", padding=ft.Padding.symmetric(vertical=4 * k, horizontal=10 * k))],
