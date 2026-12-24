@@ -100,10 +100,13 @@ async def main(page: ft.Page):
     ])
 
     # ---------- working ----------
-    ring = ft.ProgressRing(width=140, height=140, stroke_width=10, value=0, color=CYAN)
+    ring = ft.ProgressRing(width=186, height=186, stroke_width=10, value=0, color=CYAN, bgcolor="#282C3C")
     working_text = ft.Text("", color=SUB)
-    working = ft.Column([ft.Container(height=120), ring, ft.Text("Polishing", size=22, color=TXT), working_text],
-                        horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=20)
+    # the puck spins inside the progress ring, with sparkles just outside it (assets/loading_puck.webp)
+    spinner = ft.Stack([ft.Image(src="loading_puck.webp", width=300, height=300, gapless_playback=True),
+                        ft.Container(ring, left=57, top=57)], width=300, height=300)
+    working = ft.Column([ft.Container(height=60), spinner, ft.Text("Polishing", size=22, color=TXT), working_text],
+                        horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=16)
 
     # ---------- reveal: the card circle ----------
     def open_photo(path):

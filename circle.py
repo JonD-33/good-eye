@@ -115,7 +115,18 @@ class CardCircle:
                                animate_opacity=ft.Animation(700, ft.AnimationCurve.EASE_IN_OUT))
                        for _ in range(8)]
         self.spark_boxes = [ft.Container(s, left=0, top=0) for s in self.sparks]
-        self.stack = ft.Stack([self.glow, *self.boxes, *self.spark_boxes], width=W, height=self.H,
+        # glitter that streams round a glowing track while the ring turns
+        self.trail = []
+        for k in range(18):
+            q = k / 18 * 2 * math.pi
+            tx = self.cx + math.sin(q) * self.R * 0.9
+            ty = self.cy + self.ch * 0.42 - (1 - math.cos(q)) * self.lift * 0.6
+            ic = ft.Icon(ft.Icons.AUTO_AWESOME, size=10 + (k * 7) % 12,
+                         color=["white", "#FFF0BE", "#C8E6FF", "#D2B4FF"][k % 4], opacity=0,
+                         animate_opacity=ft.Animation(300, ft.AnimationCurve.EASE_OUT))
+            self.trail.append(ft.Container(ic, left=tx - 8, top=ty - 8,
+                                           animate_position=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT)))
+        self.stack = ft.Stack([self.glow, *self.trail, *self.boxes, *self.spark_boxes], width=W, height=self.H,
                               clip_behavior=ft.ClipBehavior.NONE)
         self.dots = ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=6)
         self.view = ft.Column([
@@ -149,7 +160,7 @@ class CardCircle:
             self.dims[i].opacity = 0 if z > 0.97 else min(0.85 if facing else 0.3, 0.6 * max(0, 1 - z) ** 0.7)
             order.append((z, box))
         order.sort(key=lambda t: t[0])
-        self.stack.controls = [self.glow] + [b for _, b in order] + self.spark_boxes
+        self.stack.controls = [self.glow] + self.trail + [b for _, b in order] + self.spark_boxes
         front = self.front()
         c = self.cards[front]
         col = self.tc.get(c.tier, "#7C5CFF") if self.st.rarities else "#7C5CFF"
@@ -169,6 +180,21 @@ class CardCircle:
             return
         self.pos += d
         self.layout()
+        for k, tb in enumerate(self.trail):      # glitter flows round in the turning direction
+            q = (k / len(self.trail) - self.pos * 0.25) * 2 * math.pi
+            tb.left = self.cx + math.sin(q) * self.R * 0.9 - 8
+            tb.top = self.cy + self.ch * 0.42 - (1 - math.cos(q)) * self.lift * 0.6 - 8
+            tb.content.opacity = 1 if math.cos(q) > -0.3 else 0.4
+        self.page.update()
+        try:
+            self.page.run_task(self._fade_trail)
+        except Exception:
+            pass
+
+    async def _fade_trail(self):
+        await asyncio.sleep(SPEED / 1000)
+        for tb in self.trail:
+            tb.content.opacity = 0
         self.page.update()
 
     def swipe(self, e):
