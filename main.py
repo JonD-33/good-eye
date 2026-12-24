@@ -4,6 +4,7 @@ import asyncio
 import os
 import flet as ft
 from goodeye import session, filters, rarity, polish, collection
+from circle import CardCircle
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
 VIOLET = "#7C5CFF"; CYAN = "#26C6FA"
@@ -89,9 +90,7 @@ async def main(page: ft.Page):
     working = ft.Column([ft.Container(height=120), ring, ft.Text("Polishing", size=22, color=TXT), working_text],
                         horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=20)
 
-    # ---------- reveal ----------
-    card_box = ft.Container()
-
+    # ---------- reveal: the card circle ----------
     def open_photo(path):
         page.views.append(ft.View(route="/photo", bgcolor="black", controls=[
             ft.Row([ft.TextButton("‹ Back to card", on_click=lambda e: close_photo())]),
@@ -99,61 +98,17 @@ async def main(page: ft.Page):
         page.update()
 
     def close_photo():
-        if len(page.views) > 1:
+        if page.views:
             page.views.pop(); page.update()
 
-    def show_card():
+    def show_circle():
         cards = [c for c in state["cards"] if c.skipped is None]
         if not cards:
             show(summary_view()); return
-        c = cards[state["i"]]
-        st = store.settings
-        color = TIER_COLOR[c.tier] if st.rarities else SUB
-        head = (ft.Row([ft.Text(c.tier.upper(), color=color, size=22, weight=ft.FontWeight.BOLD), stars(c.stars)],
-                       alignment=ft.MainAxisAlignment.SPACE_BETWEEN) if st.rarities else ft.Text(c.source.name, color=SUB))
-        extra = []
-        if c.golden_hour:
-            extra.append(ft.Container(ft.Text("Golden hour", color="#FFC440", size=13, weight=ft.FontWeight.W_600),
-                                      bgcolor="#14100A", border_radius=14, padding=ft.Padding.symmetric(vertical=4, horizontal=10)))
-        if st.shooting_tips and c.tip:
-            extra.append(ft.Container(ft.Column([ft.Text("Idea for next time, if you like", color=TXT, size=13,
-                                                         weight=ft.FontWeight.W_600),
-                                                 ft.Text(c.tip, color=SUB, size=13)], spacing=2),
-                                      bgcolor="#222434", border_radius=14, padding=10))
-        card_box.content = ft.Container(
-            ft.Column([
-                head,
-                ft.Container(image=ft.DecorationImage(src=str(c.output), fit=ft.BoxFit.COVER),
-                             border_radius=16, height=420, on_click=lambda e, p=c.output: open_photo(p),
-                             alignment=ft.Alignment(1, 1), padding=10,
-                             content=ft.Container(ft.Text("Tap photo to open", color="white", size=12),
-                                                  bgcolor="#B30A0C14", border_radius=12,
-                                                  padding=ft.Padding.symmetric(vertical=4, horizontal=10))),
-                ft.Row([ft.Text(str(c.after), size=48, weight=ft.FontWeight.BOLD, color=TXT),
-                        ft.Column([ft.Text("score", color=SUB, size=14),
-                                   ft.Container(ft.Text(f"+{c.after - c.before} from {c.before}", color="#5ADC8C", size=13),
-                                                bgcolor="#16462E", border_radius=12, padding=ft.Padding.symmetric(vertical=3, horizontal=10))],
-                                  spacing=4)],
-                       alignment=ft.MainAxisAlignment.CENTER, spacing=14),
-                ft.Column([ft.Text(f"• {what}: {why}", color=TXT, size=13) for what, why in c.changes[:4]]),
-                *extra,
-            ], spacing=12, horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
-            bgcolor=PANEL, border_radius=26, padding=18, border=ft.Border.all(4, color))
-        nav.controls[1].value = f"{state['i'] + 1} of {len(cards)}"
-        page.update()
-
-    def step(d):
-        n = len([c for c in state["cards"] if c.skipped is None])
-        state["i"] += d
-        if state["i"] >= n:
-            show(summary_view()); return
-        state["i"] = max(0, state["i"]); show_card()
-
-    nav = ft.Row([ft.TextButton("Back", on_click=lambda e: step(-1)), ft.Text("", color=SUB),
-                  ft.TextButton("Next", on_click=lambda e: step(1))], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
-    reveal = ft.Column([nav, ft.GestureDetector(content=card_box,
-                        on_horizontal_drag_end=lambda e: step(1 if (e.primary_velocity or 0) < 0 else -1))],
-                       scroll=ft.ScrollMode.AUTO)
+        circ = CardCircle(page, cards, store.settings, TIER_COLOR, open_photo, lambda: show(summary_view()))
+        state["circle"] = circ
+        show(ft.Column([circ.view, big_button("See the summary", lambda e: show(summary_view()))], expand=True))
+        circ.start()
 
     # ---------- summary ----------
     def summary_view():
@@ -200,7 +155,7 @@ async def main(page: ft.Page):
             show(plain_view()); return
         if state["news"].get("first_masterpiece") and store.settings.rarities:
             show(masterpiece_view()); return
-        show(reveal); show_card()
+        show_circle()
 
     def plain_view():
         done = [c for c in state["cards"] if c.skipped is None]
@@ -216,7 +171,7 @@ async def main(page: ft.Page):
                           ft.Text("Masterpiece", size=44, weight=ft.FontWeight.BOLD, color="white"),
                           stars(6),
                           ft.Text("The top rating in Good Eye: 6 stars.", color=TXT),
-                          big_button("See your cards", lambda e: (show(reveal), show_card()))],
+                          big_button("See your cards", lambda e: show_circle())],
                          horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=16)
 
     # ---------- collection ----------

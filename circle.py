@@ -1,0 +1,204 @@
+"""The card circle: polished photos as cards on a tilted ring you can turn.
+
+Swipe to turn it, tap a side card to bring it round, tap the front card to open it full screen,
+then tap its photo to see the photo itself. Built only from moves Flet can animate:
+each card slides, scales, squashes sideways and fades.
+"""
+from __future__ import annotations
+import asyncio
+import math
+import random
+import flet as ft
+
+TXT = "#ECEEF5"; SUB = "#969CB2"; PANEL = "#151720"
+SILVER = ["#8E929E", "#F4F5F8", "#A9ADB8", "#FFFFFF", "#7D818C", "#D9DCE3"]
+SPEED = 450   # ms for one turn
+
+
+def card_face(c, st, tier_color, width, on_photo=None, big=False):
+    """The front of one card. `width` sets every size so the card looks the same at any scale."""
+    k = width / 320
+    color = tier_color.get(c.tier, SUB) if st.rarities else SUB
+    if st.rarities:
+        head = ft.Row([ft.Text(c.tier.upper(), color=color, size=21 * k, weight=ft.FontWeight.BOLD, no_wrap=True),
+                       ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=16 * k) for _ in range(c.stars)], spacing=0)],
+                      spacing=6 * k)
+    else:
+        head = ft.Text(c.source.name, color=SUB, size=14 * k, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
+    photo = ft.Container(
+        image=ft.DecorationImage(src=str(c.output), fit=ft.BoxFit.COVER),
+        height=width * 0.86, border=ft.Border.all(5 * k, color), on_click=on_photo)
+    if big:
+        photo.content = ft.Container(ft.Text("Tap photo to open", color="white", size=12),
+                                     bgcolor="#B30A0C14", padding=ft.Padding.symmetric(vertical=4, horizontal=10))
+        photo.alignment = ft.Alignment(1, 1); photo.padding = 8
+    score = ft.Row([ft.Text(str(c.after), size=44 * k, weight=ft.FontWeight.BOLD, color=TXT),
+                    ft.Column([ft.Text("score", color=SUB, size=13 * k),
+                               ft.Container(ft.Text(f"+{c.after - c.before} from {c.before}", color="#5ADC8C", size=12 * k),
+                                            bgcolor="#16462E", padding=ft.Padding.symmetric(vertical=2 * k, horizontal=8 * k))],
+                              spacing=2 * k)],
+                   alignment=ft.MainAxisAlignment.CENTER, spacing=12 * k)
+    lines = [ft.Text(f"• {what}: {why}", color=TXT, size=12.5 * k, no_wrap=not big,
+                     overflow=None if big else ft.TextOverflow.ELLIPSIS) for what, why in c.changes[:(4 if big else 2)]]
+    extra = []
+    if big and getattr(c, "golden_hour", None):
+        extra.append(ft.Container(ft.Text("Golden hour", color="#FFC440", size=13, weight=ft.FontWeight.W_600),
+                                  bgcolor="#14100A", padding=ft.Padding.symmetric(vertical=4, horizontal=10)))
+    if big and st.shooting_tips and getattr(c, "tip", None):
+        extra.append(ft.Container(ft.Column([ft.Text("Idea for next time, if you like", color=TXT, size=13,
+                                                     weight=ft.FontWeight.W_600),
+                                             ft.Text(c.tip, color=SUB, size=13)], spacing=2),
+                                  bgcolor="#222434", padding=10))
+    inner = ft.Container(ft.Column([head, photo, score, *lines, *extra], spacing=8 * k, tight=True),
+                         bgcolor=PANEL, padding=14 * k)
+    return inner
+
+
+def silver_frame(content, width, height):
+    """Bold silver edge with square corners; the gradient moves to make a gleam run round it."""
+    return ft.Container(content, width=width, height=height, padding=width * 0.028,
+                        gradient=ft.LinearGradient(begin=ft.Alignment(-1, -1), end=ft.Alignment(1, 1), colors=SILVER),
+                        animate=ft.Animation(1400, ft.AnimationCurve.EASE_IN_OUT))
+
+
+class CardCircle:
+    def __init__(self, page, cards, settings, tier_color, open_photo, on_summary, width=None):
+        self.page, self.cards, self.st, self.tc = page, cards, settings, tier_color
+        self.open_photo, self.on_summary = open_photo, on_summary
+        self.n = len(cards)
+        W = width or (page.width if isinstance(getattr(page, "width", None), (int, float)) and page.width else 400)
+        W = min(W, 520)
+        self.W = W
+        self.cw = W * 0.6; self.ch = self.cw * 1.5
+        self.R = W * 0.78; self.lift = self.cw * 0.44
+        self.H = self.ch + self.lift + self.cw * 0.25
+        self.cx = W / 2; self.cy = self.H - self.ch / 2 - 6
+        self.pos = 0
+        self.faces, self.backs, self.boxes, self.dims = [], [], [], []
+        for i, c in enumerate(cards):
+            face = silver_frame(card_face(c, settings, tier_color, self.cw * 0.944), self.cw, self.ch)
+            back = ft.Image(src="card_back.png", width=self.cw, height=self.ch, fit=ft.BoxFit.FILL)
+            dim = ft.Container(width=self.cw, height=self.ch, bgcolor="#0A0A16", opacity=0,
+                               animate_opacity=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT))
+            box = ft.Container(ft.Stack([face, dim], width=self.cw, height=self.ch), key=f"card{i}",
+                               width=self.cw, height=self.ch,
+                               animate_position=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT),
+                               animate_scale=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT),
+                               on_click=lambda e, i=i: self.tap(i))
+            self.faces.append(face); self.backs.append(back); self.boxes.append(box); self.dims.append(dim)
+        self.glow = ft.Container(width=self.cw * 1.1, height=self.ch * 1.05, left=self.cx - self.cw * 0.55,
+                                 top=self.cy - self.ch * 0.525, border_radius=self.cw,
+                                 shadow=ft.BoxShadow(blur_radius=90, spread_radius=10, color="#557C5CFF"),
+                                 animate=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT))
+        self.sparks = [ft.Icon(ft.Icons.AUTO_AWESOME, color="white", size=18, opacity=0,
+                               animate_opacity=ft.Animation(700, ft.AnimationCurve.EASE_IN_OUT))
+                       for _ in range(8)]
+        self.spark_boxes = [ft.Container(s, left=0, top=0) for s in self.sparks]
+        self.stack = ft.Stack([self.glow, *self.boxes, *self.spark_boxes], width=W, height=self.H,
+                              clip_behavior=ft.ClipBehavior.NONE)
+        self.dots = ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=6)
+        self.view = ft.Column([
+            ft.Text("Your keepers are ready", size=24, weight=ft.FontWeight.BOLD, color=TXT,
+                    text_align=ft.TextAlign.CENTER),
+            ft.Text(f"{self.n} polished photo{'s' if self.n != 1 else ''}", color=SUB, text_align=ft.TextAlign.CENTER),
+            ft.GestureDetector(content=self.stack, on_horizontal_drag_end=self.swipe),
+            self.dots,
+            ft.Text("Swipe to turn the circle", color=TXT, weight=ft.FontWeight.W_600, text_align=ft.TextAlign.CENTER),
+            ft.Text("Tap the front card to open it", color=SUB, size=13, text_align=ft.TextAlign.CENTER),
+        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+        self.layout(first=True)
+        self._task = None
+
+    # ---------- placing the cards on the ring ----------
+    def layout(self, first=False):
+        order = []
+        for i, box in enumerate(self.boxes):
+            a = (i - self.pos) * 2 * math.pi / self.n
+            z = math.cos(a)
+            x = self.cx + math.sin(a) * self.R * (1.0 if z > 0 else 1.0 + 0.12 * (-z))
+            y = self.cy - (1 - z) * self.lift
+            sc = 0.38 + 0.62 * ((z + 1) / 2) ** 2
+            squash = 0.5 + 0.5 * abs(z)
+            if self.n == 1:
+                x, y, sc, squash, z = self.cx, self.cy, 1, 1, 1
+            box.left = x - self.cw / 2; box.top = y - self.ch / 2
+            box.scale = ft.Scale(scale_x=sc * squash, scale_y=sc)
+            facing = z > -0.05
+            box.content.controls[0] = self.faces[i] if facing else self.backs[i]
+            self.dims[i].opacity = 0 if z > 0.97 else min(0.85 if facing else 0.3, 0.6 * max(0, 1 - z) ** 0.7)
+            order.append((z, box))
+        order.sort(key=lambda t: t[0])
+        self.stack.controls = [self.glow] + [b for _, b in order] + self.spark_boxes
+        front = self.front()
+        c = self.cards[front]
+        col = self.tc.get(c.tier, "#7C5CFF") if self.st.rarities else "#7C5CFF"
+        self.glow.shadow = ft.BoxShadow(blur_radius=90, spread_radius=10, color=ft.Colors.with_opacity(0.45, col))
+        self.dots.controls = [ft.Container(width=22 if k == front else 10, height=5,
+                                           bgcolor="#26C6FA" if k == front else "#3C4054") for k in range(self.n)]
+
+    def front(self):
+        return round(self.pos) % self.n
+
+    # ---------- moving ----------
+    def turn(self, d):
+        if self.n < 2:
+            return
+        self.pos += d
+        self.layout()
+        self.page.update()
+
+    def swipe(self, e):
+        v = getattr(e, "primary_velocity", None) or getattr(e, "velocity_x", None) or 0
+        if v:
+            self.turn(1 if v < 0 else -1)
+
+    def tap(self, i):
+        f = self.front()
+        if i == f:
+            self.open_card(i); return
+        d = (i - f) % self.n
+        self.turn(d if d <= self.n // 2 else d - self.n)
+
+    # ---------- full screen card, then full screen photo ----------
+    def open_card(self, i):
+        c = self.cards[i]
+        w = min(self.W, 520) - 24
+        big = silver_frame(card_face(c, self.st, self.tc, w * 0.944, on_photo=lambda e, p=c.output: self.open_photo(p),
+                                     big=True), w, None)
+        self.page.views.append(ft.View(route="/card", bgcolor="#0B0C11", padding=12, controls=[
+            ft.Row([ft.TextButton("‹ Back to the circle", on_click=lambda e: self.close_card())]),
+            ft.Column([big], scroll=ft.ScrollMode.AUTO, expand=True,
+                      horizontal_alignment=ft.CrossAxisAlignment.CENTER)]))
+        self.page.update()
+
+    def close_card(self):
+        if len(self.page.views) > 1 or (self.page.views and self.page.views[-1].route == "/card"):
+            self.page.views.pop(); self.page.update()
+
+    # ---------- sparkle and gleam ----------
+    async def shine(self):
+        """Runs while the circle is on screen: twinkling sparkles round the front card and a gleam on its edge."""
+        flip = False
+        while True:
+            f = self.front(); box = self.boxes[f]
+            for s, sb in zip(self.sparks, self.spark_boxes):
+                side = random.randrange(4); u = random.uniform(-0.5, 0.5)
+                ux, uy = [(u, -0.5), (0.5, u), (u, 0.5), (-0.5, u)][side]
+                sb.left = self.cx + ux * self.cw - 9; sb.top = self.cy + uy * self.ch - 9
+                s.size = random.choice([12, 16, 20, 26])
+                s.color = random.choice(["white", "#FFF0BE", "#C8E6FF"])
+                s.opacity = random.choice([0, 0.6, 1, 1])
+            flip = not flip
+            g = self.faces[f].gradient
+            g.begin, g.end = (ft.Alignment(1, 1), ft.Alignment(-1, -1)) if flip else (ft.Alignment(-1, -1), ft.Alignment(1, 1))
+            try:
+                self.page.update()
+            except Exception:
+                return
+            await asyncio.sleep(0.7)
+
+    def start(self):
+        try:
+            self._task = self.page.run_task(self.shine)
+        except Exception:
+            self._task = None

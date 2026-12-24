@@ -29,13 +29,26 @@ def test_main_flow(tmp_path, monkeypatch):
         page = FakePage(); await app.main(page)
         body = page.controls[0].content
         await body.content.controls[-2].on_click(None)         # Polish photos
-        reveal = body.content
-        nav = reveal.controls[0]
-        assert nav.controls[1].value == "1 of 2"                # the near-same blurry shot is left out
-        card = reveal.controls[1].content.content
-        card.content.controls[1].on_click(None)                 # tap the photo
-        assert len(page.views) == 1
-        nav.controls[2].on_click(None); nav.controls[2].on_click(None)
+        circ_col = body.content.controls[0]                     # the card circle
+        stack = circ_col.controls[2].content
+        boxes = {b.key: b for b in stack.controls if str(getattr(b, "key", "")).startswith("card")}
+        assert len(boxes) == 2                                  # the near-same blurry shot is left out
+        dots = circ_col.controls[3]
+        assert [d.width for d in dots.controls] == [22, 10]     # card 1 in front
+        circ_col.controls[2].on_horizontal_drag_end(types.SimpleNamespace(primary_velocity=-800))  # swipe left
+        assert [d.width for d in dots.controls] == [10, 22]
+        boxes["card0"].on_click(None)                           # tap the side card: it comes round
+        assert [d.width for d in dots.controls] == [22, 10]
+        boxes["card0"].on_click(None)                           # tap the front card: full screen card
+        assert len(page.views) == 1 and page.views[-1].route == "/card"
+        card = page.views[-1].controls[1].controls[0]           # silver frame -> card -> column
+        photo = card.content.content.controls[1]
+        photo.on_click(None)                                    # tap the photo: the photo itself
+        assert len(page.views) == 2 and page.views[-1].route == "/photo"
+        page.views[-1].controls[0].controls[0].on_click(None)   # back to the card
+        page.views[-1].controls[0].controls[0].on_click(None)   # back to the circle
+        assert page.views == []
+        await body.content.controls[1].on_click(None) if asyncio.iscoroutinefunction(body.content.controls[1].on_click) else body.content.controls[1].on_click(None)
         assert body.content.controls[0].value == "Summary"
         for i, title in ((1, "My collection"), (2, "Settings")):
             page.navigation_bar.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=i)))
