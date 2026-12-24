@@ -46,6 +46,15 @@ def star(d, cx, cy, r, w, fill):
     d.polygon(pts, fill=fill)
 
 
+def puck_back(fw, d):
+    """The back of the puck: navy disc, lavender rim, eye outline and pupil (also on the card backs)."""
+    face = Image.new("RGBA", (fw, d), (0, 0, 0, 0)); fd = ImageDraw.Draw(face)
+    fd.ellipse([0, 0, fw - 1, d - 1], fill=(36, 34, 70, 255), outline=(110, 100, 220, 255), width=max(1, d // 60))
+    fd.ellipse([fw * .3, d * .38, fw * .7, d * .62], outline=(150, 140, 240, 255), width=max(1, d // 50))
+    fd.ellipse([fw * .45, d * .44, fw * .55, d * .56], fill=(150, 140, 240, 255))
+    return face
+
+
 def puck(scale, angle):
     """Logo as a puck seen at `angle` around a fixed vertical axis through its centre."""
     d = max(2, int(D * scale)); th = THICK * scale
@@ -73,10 +82,7 @@ def puck(scale, angle):
     if c >= 0:
         face = logo_full.resize((fw, d), Image.LANCZOS)
     else:
-        face = Image.new("RGBA", (fw, d), (0, 0, 0, 0)); fd = ImageDraw.Draw(face)
-        fd.ellipse([0, 0, fw - 1, d - 1], fill=(36, 34, 70, 255), outline=(110, 100, 220, 255), width=max(1, d // 60))
-        fd.ellipse([fw * .3, d * .38, fw * .7, d * .62], outline=(150, 140, 240, 255), width=max(1, d // 50))
-        fd.ellipse([fw * .45, d * .44, fw * .55, d * .56], fill=(150, 140, 240, 255))
+        face = puck_back(fw, d)
     out.alpha_composite(face, (fx, 0))
     return out
 

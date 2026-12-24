@@ -25,31 +25,21 @@ def silver_edge(im, bw):
 
 
 def card_back():
-    w, h = W * 2, H * 2; s = w / 600
-    yy, xx = np.mgrid[0:h, 0:w]
-    r = np.sqrt(((xx - w / 2) / w) ** 2 + ((yy - h / 2) / h) ** 2)
-    g = np.exp(-(r / .38) ** 2)[..., None]
-    base = np.array([70, 52, 170]) * g + np.array([24, 20, 58]) * (1 - g)
-    im = Image.fromarray(base.clip(0, 255).astype("uint8")).convert("RGBA")
-    silver_edge(im, int(16 * s)); d = ImageDraw.Draw(im)
-    d.rectangle([30 * s, 30 * s, w - 1 - 30 * s, h - 1 - 30 * s], outline=(150, 135, 255), width=int(3 * s))
-    cx, cy, R = w / 2, h / 2, w * .38
-    gl = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(gl).ellipse([cx - R * 1.15, cy - R * 1.15, cx + R * 1.15, cy + R * 1.15], fill=(150, 120, 255, 120))
-    im.alpha_composite(gl.filter(ImageFilter.GaussianBlur(int(30 * s))))
-    d = ImageDraw.Draw(im)
-    d.ellipse([cx - R, cy - R, cx + R, cy + R], fill=(30, 26, 72), outline=(170, 150, 255), width=int(12 * s))
-    for k in range(60):
-        a = k * 2 * math.pi / 60; r0 = R * .8; r1 = R * (.88 if k % 5 else .94)
-        d.line([(cx + math.cos(a) * r0, cy + math.sin(a) * r0), (cx + math.cos(a) * r1, cy + math.sin(a) * r1)],
-               fill=(200, 185, 255) if k % 5 == 0 else (140, 125, 230), width=int((5 if k % 5 == 0 else 3) * s))
-    d.ellipse([cx - R * .7, cy - R * .7, cx + R * .7, cy + R * .7], outline=(90, 200, 255), width=int(5 * s))
-    eye = ([(cx + R * .55 * math.cos(q), cy - R * .32 * math.sin(q)) for q in np.linspace(math.pi, 0, 30)]
-           + [(cx + R * .55 * math.cos(q), cy + R * .32 * math.sin(q)) for q in np.linspace(0, math.pi, 30)])
-    d.polygon(eye, fill=(235, 232, 255), outline=(170, 150, 255))
-    d.ellipse([cx - R * .24, cy - R * .24, cx + R * .24, cy + R * .24], fill=(110, 90, 235))
-    d.ellipse([cx - R * .11, cy - R * .11, cx + R * .11, cy + R * .11], fill=(12, 10, 30))
-    d.ellipse([cx - R * .17, cy - R * .17, cx - R * .07, cy - R * .07], fill=(255, 255, 255))
+    """Exactly the splash puck's back on the splash background, with the silver card edge."""
+    import os, sys
+    os.environ.setdefault("SPLASH_SCALE", "2")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import make_splash as ms
+    full = ms.bg(1.0)                                   # same purple background as the splash
+    cw = int(ms.W * 0.86); ch = int(cw * 1.5)
+    x0 = (ms.W - cw) // 2; y0 = int(ms.H * 0.42 - ch / 2)
+    im = full.crop((x0, y0, x0 + cw, y0 + ch)).convert("RGBA")
+    d = int(cw * 0.72); cx, cy = cw // 2, ch // 2
+    g = Image.new("RGBA", im.size, (0, 0, 0, 0)); gr = d * 0.62
+    ImageDraw.Draw(g).ellipse([cx - gr, cy - gr, cx + gr, cy + gr], fill=(124, 92, 255, 120))   # same glow as the splash
+    im.alpha_composite(g.filter(ImageFilter.GaussianBlur(int(d * 0.1))))
+    im.alpha_composite(ms.puck_back(d, d), (cx - d // 2, cy - d // 2))
+    silver_edge(im, int(cw * 0.028))
     return im.resize((W, H), Image.LANCZOS)
 
 
