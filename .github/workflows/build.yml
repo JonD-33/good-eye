@@ -17,6 +17,11 @@ jobs:
           java-version: "17"
       - run: pip install flet==1.1.4
       - run: flet build apk --yes --verbose
+      - name: Checksums
+        run: |
+          cd build/apk
+          echo "### Android app checksums (SHA-256)" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum *.apk | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: good-eye-android
@@ -33,6 +38,11 @@ jobs:
           python-version: "3.12"
       - run: pip install flet==1.1.4
       - run: flet build windows --yes --verbose
+      - name: Checksums
+        shell: pwsh
+        run: |
+          "### Windows app checksums (SHA-256)" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          Get-ChildItem build/windows -Recurse -Filter *.exe | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path | Split-Path -Leaf)" } | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
           name: good-eye-windows
