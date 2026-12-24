@@ -1,0 +1,36 @@
+name: build apps
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: pip install flet==1.1.4
+      - run: flet build apk --yes --verbose
+      - uses: actions/upload-artifact@v4
+        with:
+          name: good-eye-android
+          path: build/apk
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install flet==1.1.4
+      - run: flet build windows --yes --verbose
+      - uses: actions/upload-artifact@v4
+        with:
+          name: good-eye-windows
+          path: build/windows

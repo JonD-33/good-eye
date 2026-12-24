@@ -1,0 +1,27 @@
+[project]
+name = "good-eye"
+version = "0.1.0"
+description = "Rates and polishes your photos, then shows them as cards."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "FJD" }]
+dependencies = [
+  "flet==1.1.4",
+  "pillow",
+  "numpy",
+]
+
+[project.optional-dependencies]
+desktop = ["pillow-heif", "rawpy", "opencv-python-headless"]
+
+[tool.flet]
+product = "Good Eye"
+company = "FJD"
+copyright = "Copyright (C) 2026 FJD"
+org = "io.github.jond33"
+
+[tool.flet.app]
+path = "."
+exclude = ["tests", ".github"]
+
