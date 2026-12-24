@@ -100,7 +100,8 @@ async def main(page: ft.Page):
     ])
 
     # ---------- working ----------
-    ring = ft.ProgressRing(width=224, height=224, stroke_width=11, value=0, color=CYAN, bgcolor="#282C3C")
+    ring = ft.ProgressRing(width=224, height=224, stroke_width=11, value=0, color=CYAN, bgcolor="#282C3C",
+                           stroke_cap=ft.StrokeCap.ROUND)
     working_text = ft.Text("", color=SUB)
     # the puck spins inside the progress ring, with sparkles just outside it (assets/loading_puck.webp)
     spinner = ft.Stack([ft.Image(src="loading_puck.webp", width=360, height=360, gapless_playback=True),
@@ -171,14 +172,35 @@ async def main(page: ft.Page):
         show(working)
         loop = asyncio.get_running_loop()
 
+        prog_state = {"done": 0, "n": max(1, min(GROUP, len(state["paths"]))), "since": loop.time(), "run": True}
+        ring.value = 0; working_text.value = f"0 of {prog_state['n']}"
+
         def prog(i, n, card):
-            ring.value = i / n; working_text.value = f"{i} of {n}"
-            loop.call_soon_threadsafe(page.update)
+            prog_state.update(done=i, n=n, since=loop.time())
+            working_text.value = f"{i} of {n}"
+
+        async def glide():
+            """The ring follows the real progress, easing smoothly instead of jumping a step per photo."""
+            while prog_state["run"]:
+                n, done = prog_state["n"], prog_state["done"]
+                inside = min(1.0, (loop.time() - prog_state["since"]) / SECS_PER_PHOTO) * 0.85 if done < n else 0
+                goal = min(1.0, (done + inside) / n)
+                ring.value = (ring.value or 0) + (goal - (ring.value or 0)) * 0.18
+                try:
+                    page.update()
+                except Exception:
+                    return
+                await asyncio.sleep(1 / 30)
+        glider = asyncio.create_task(glide())
         paths = state["paths"]
         chunks = [paths[k:k + GROUP] for k in range(0, len(paths), GROUP)]
         state["groups"] = []; state["cards"] = []; state["news"] = {"unlocked": []}
         state["waiting"] = len(chunks) - 1
-        first = await asyncio.to_thread(session.run, chunks[0], o, prog)
+        try:
+            first = await asyncio.to_thread(session.run, chunks[0], o, prog)
+        finally:
+            prog_state["run"] = False
+            await glider
         add_group(first)
         state["i"] = 0
         if len(chunks) > 1:

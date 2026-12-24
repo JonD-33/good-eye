@@ -59,23 +59,35 @@ def main():
     print(dest, dest.stat().st_size)
     if len(sys.argv) > 1:      # preview of the whole working screen with the ring filling
         bgc = (11, 12, 17)
-        W, H = 400, 760
+        W, H, Q = 400, 760, 3                       # drawn 3x larger, then shrunk, so the ring is smooth
         from PIL import ImageFont
         F = lambda w, z: ImageFont.truetype(f"/usr/share/fonts/opentype/inter/Inter-{w}.otf", z)
         prev = []
         total = 10; steps = len(fr) * 2
+        shown = 0.0
         for i in range(steps):
+            # same easing as the app: glide toward the real progress, creeping within the current photo
             done = min(total, int(i / steps * (total + 1)))
-            sc = Image.new("RGBA", (W, H), bgc + (255,))
-            a = fr[i % len(fr)].resize((360, 360), Image.LANCZOS)
-            sc.alpha_composite(a, (20, 120))
+            frac = (i / steps * (total + 1)) % 1
+            goal = min(1.0, (done + min(1.0, frac) * 0.85) / total) if done < total else 1.0
+            shown += (goal - shown) * 0.18
+            sc = Image.new("RGBA", (W * Q, H * Q), bgc + (255,))
+            a = fr[i % len(fr)].resize((360 * Q, 360 * Q), Image.LANCZOS)
+            sc.alpha_composite(a, (20 * Q, 120 * Q))
             d = ImageDraw.Draw(sc)
-            cx, cy, r = 200, 300, 112
-            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(40, 44, 60), width=11)
-            d.arc([cx - r, cy - r, cx + r, cy + r], -90, -90 + 360 * done / total, fill=(38, 198, 250), width=11)
-            d.text((200, 540), "Polishing", font=F("SemiBold", 26), fill=(236, 238, 245), anchor="mm")
-            d.text((200, 578), f"{done} of {total}", font=F("Regular", 18), fill=(150, 156, 178), anchor="mm")
-            prev.append(sc.convert("RGB").convert("P", palette=Image.ADAPTIVE, colors=128))
+            cx, cy, r, sw = 200 * Q, 300 * Q, 112 * Q, 11 * Q
+            d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(40, 44, 60), width=sw)
+            if shown > 0.002:
+                end = -90 + 360 * shown
+                d.arc([cx - r, cy - r, cx + r, cy + r], -90, end, fill=(38, 198, 250), width=sw)
+                for ang in (-90, end):              # round ends
+                    rr = r - sw / 2
+                    x, y = cx + rr * math.cos(math.radians(ang)), cy + rr * math.sin(math.radians(ang))
+                    d.ellipse([x - sw / 2, y - sw / 2, x + sw / 2, y + sw / 2], fill=(38, 198, 250))
+            d.text((200 * Q, 540 * Q), "Polishing", font=F("SemiBold", 26 * Q), fill=(236, 238, 245), anchor="mm")
+            d.text((200 * Q, 578 * Q), f"{done} of {total}", font=F("Regular", 18 * Q), fill=(150, 156, 178), anchor="mm")
+            small = sc.resize((W, H), Image.LANCZOS).convert("RGB")
+            prev.append(small.quantize(colors=200, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE))
         prev[0].save(sys.argv[1], save_all=True, append_images=prev[1:], duration=1000 // FPS, loop=0, optimize=True)
 
 
