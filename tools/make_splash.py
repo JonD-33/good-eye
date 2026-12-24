@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
-LOGO = ROOT / "assets" / "logo.png"
+LOGO = ROOT / "tools" / "splash_logo.png"   # logo with the camera lens reflections (tools: see splash_camera.py)
 W, H, FPS, SECS = 540, 1170, 25, 3.6
 N = int(FPS * SECS)
 D = 400                      # logo diameter when settled
