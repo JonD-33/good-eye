@@ -196,9 +196,9 @@ class CardCircle:
                               clip_behavior=ft.ClipBehavior.NONE)
         self.dots = ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=6)
         self.view = ft.Column([
-            ft.Text("Your keepers are ready", size=24, weight=ft.FontWeight.BOLD, color=TXT,
+            ft.Text("You have a good eye", size=24, weight=ft.FontWeight.BOLD, color=TXT,
                     text_align=ft.TextAlign.CENTER),
-            ft.Text(f"{self.n} polished photo{'s' if self.n != 1 else ''}", color=SUB, text_align=ft.TextAlign.CENTER),
+            ft.Text(f"Here {'are' if self.n != 1 else 'is'} your {self.n} polished photo{'s' if self.n != 1 else ''}", color=SUB, text_align=ft.TextAlign.CENTER),
             ft.GestureDetector(content=self.stack, on_horizontal_drag_end=self.swipe),
             self.dots,
             ft.Text("Swipe to turn the circle", color=TXT, weight=ft.FontWeight.W_600, text_align=ft.TextAlign.CENTER),
