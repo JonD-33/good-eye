@@ -1,0 +1,132 @@
+"""Photo ratings: sharpness, exposure, level horizon and composition.
+
+Every rating is 0 to 100. Images are scored on a small copy (512 px long side)
+so it stays quick on a phone.
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field
+import math
+import numpy as np
+from PIL import Image, ImageFilter
+
+PHI = (math.sqrt(5) - 1) / 2  # 0.618
+
+
+def _small(im: Image.Image, side=512) -> np.ndarray:
+    im = im.copy(); im.thumbnail((side, side))
+    return np.asarray(im.convert("RGB"), dtype=np.float32)
+
+
+def _gray(a): return a[..., 0] * .299 + a[..., 1] * .587 + a[..., 2] * .114
+
+
+def sharpness(a: np.ndarray) -> float:
+    g = _gray(a)
+    lap = (-4 * g[1:-1, 1:-1] + g[:-2, 1:-1] + g[2:, 1:-1] + g[1:-1, :-2] + g[1:-1, 2:])
+    v = float(lap.var())
+    return float(np.clip(100 * (1 - math.exp(-v / 180.0)), 0, 100))
+
+
+def exposure(a: np.ndarray) -> float:
+    g = _gray(a) / 255.0
+    mean = float(g.mean())
+    clip_hi = float((g > 0.98).mean()); clip_lo = float((g < 0.02).mean())
+    spread = float(np.percentile(g, 95) - np.percentile(g, 5))
+    s = 100 - abs(mean - 0.48) * 140 - (clip_hi + clip_lo) * 250 + (spread - 0.5) * 40
+    return float(np.clip(s, 0, 100))
+
+
+def horizon_tilt(a: np.ndarray) -> float:
+    """Tilt in degrees of the horizon line (positive = rotated counter-clockwise, 0 if none).
+
+    Finds the strongest top-to-bottom change in each column, then fits a straight line
+    through those points and keeps it only when they line up well.
+    """
+    gi = Image.fromarray(np.clip(_gray(a), 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.5))
+    g = np.asarray(gi, dtype=np.float32)
+    gy = np.abs(g[2:, :] - g[:-2, :])
+    h, w = gy.shape
+    m = max(2, h // 20)
+    gy = gy[m:h - m, m:w - m]
+    rows = gy.argmax(0).astype(np.float32); strength = gy.max(0)
+    xs = np.arange(len(rows), dtype=np.float32)
+    keep = strength >= np.percentile(strength, 40) * 0.9
+    if keep.sum() < len(rows) * 0.3 or strength.max() < 8:
+        return 0.0
+    x, y = xs[keep], rows[keep]
+    for _ in range(3):  # refit without outliers (a sun, a tree) so the long line wins
+        slope, icpt = np.polyfit(x, y, 1)
+        resid = np.abs(y - (slope * x + icpt))
+        good = resid <= max(2.0, float(np.percentile(resid, 60)))
+        if good.sum() < len(rows) * 0.3:
+            return 0.0
+        x, y = x[good], y[good]
+    if np.median(resid) > 3 or len(x) < len(rows) * 0.3:
+        return 0.0
+    tilt = -float(np.degrees(np.arctan(slope)))
+    return tilt if abs(tilt) <= 15 else 0.0
+
+
+def level(a: np.ndarray) -> float:
+    return float(np.clip(100 - abs(horizon_tilt(a)) * 12, 0, 100))
+
+
+def subject_point(a: np.ndarray) -> tuple[float, float]:
+    """Where the eye goes: a weighted centre of detail and colour contrast (0..1, 0..1)."""
+    g = _gray(a)
+    gy, gx = np.gradient(g)
+    detail = np.hypot(gx, gy)
+    mean = a.reshape(-1, 3).mean(0)
+    contrast = np.linalg.norm(a - mean, axis=2)
+    w = detail / (detail.mean() + 1e-6) + contrast / (contrast.mean() + 1e-6)
+    w = np.where(w > np.percentile(w, 93), w, 0)
+    h, wd = w.shape
+    ys, xs = np.mgrid[0:h, 0:wd]
+    tot = w.sum() + 1e-6
+    return float((xs * w).sum() / tot / wd), float((ys * w).sum() / tot / h)
+
+
+def _closest(p, lines):
+    return min(abs(p - l) for l in lines)
+
+
+def composition(a: np.ndarray) -> dict:
+    x, y = subject_point(a)
+    thirds = math.hypot(_closest(x, (1/3, 2/3)), _closest(y, (1/3, 2/3)))
+    golden = math.hypot(_closest(x, (1 - PHI, PHI)), _closest(y, (1 - PHI, PHI)))
+    centre = math.hypot(x - .5, y - .5)
+    best = min(thirds, golden, centre * 1.3)
+    score = float(np.clip(100 - best * 260, 0, 100))
+    return {"point": (x, y), "on_thirds": thirds < 0.06, "on_golden_ratio": golden < 0.05,
+            "score": score}
+
+
+@dataclass
+class Rating:
+    sharpness: float
+    exposure: float
+    level: float
+    composition: float
+    on_thirds: bool
+    on_golden_ratio: bool
+    tilt: float
+    golden_hour: bool | None = None
+    light_bonus: float = 0.0
+    notes: list = field(default_factory=list)
+
+    @property
+    def score(self) -> int:
+        base = (self.composition * .35 + self.sharpness * .25 + self.exposure * .25 + self.level * .15)
+        return int(round(min(100.0, base + self.light_bonus)))
+
+
+def rate(im: Image.Image, golden_hour: bool | None = None) -> Rating:
+    a = _small(im)
+    comp = composition(a)
+    r = Rating(sharpness=sharpness(a), exposure=exposure(a), level=level(a),
+               composition=comp["score"], on_thirds=comp["on_thirds"],
+               on_golden_ratio=comp["on_golden_ratio"], tilt=horizon_tilt(a), golden_hour=golden_hour)
+    if golden_hour:
+        r.light_bonus = 5.0
+        r.notes.append("Golden hour light")
+    return r

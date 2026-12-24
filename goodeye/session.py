@@ -1,0 +1,88 @@
+"""One polishing run: open each photo, rate it, polish it, rate again, give it a card tier.
+
+The UI calls `run()`; it knows nothing about screens, so it is tested on its own.
+Originals are never changed: polished copies go to a "Polished" folder.
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Iterable
+from . import photoio, metrics, polish, rarity, filters, duplicates, sun
+
+
+@dataclass
+class Options:
+    auto: bool = True                 # Good Eye Auto
+    settings: polish.Settings = field(default_factory=polish.Settings)
+    filter_name: str = filters.DEFAULT
+    filter_strength: float = 0.7
+    golden_hour_check: bool = True
+    home_lat: float | None = None     # used when a photo has no location
+    home_lon: float | None = None
+    blink_blur_check: bool = True
+    out_dir: Path | None = None
+
+
+@dataclass
+class Card:
+    source: Path
+    output: Path | None
+    before: int
+    after: int
+    tier: str
+    stars: int
+    changes: list
+    golden_hour: bool | None
+    skipped: str | None = None        # why a photo was left out, e.g. "Blurry" in a burst
+
+
+def run(paths: Iterable[str | Path], opts: Options | None = None,
+        progress: Callable[[int, int, Card], None] | None = None) -> list[Card]:
+    opts = opts or Options()
+    paths = [Path(p) for p in paths]
+    images = [photoio.open_photo(p) for p in paths]
+    skip: dict[int, str] = {}
+    if opts.blink_blur_check and len(images) > 1:
+        for group in duplicates.bursts(images):
+            best = duplicates.keep_best(images, group)
+            for i in group:
+                if i != best:
+                    skip[i] = "Near-same shot, a sharper one was kept"
+    cards = []
+    for i, (p, im) in enumerate(zip(paths, images)):
+        info = photoio.read_info(p)
+        lat, lon = info.lat, info.lon
+        if lat is None and opts.home_lat is not None:
+            lat, lon = opts.home_lat, opts.home_lon
+        gh = sun.is_golden_hour(info.taken, lat, lon) if opts.golden_hour_check else None
+        before = metrics.rate(im, gh)
+        if i in skip:
+            card = Card(p, None, before.score, before.score, rarity.tier(before),
+                        rarity.STARS[rarity.tier(before)], [], gh, skipped=skip[i])
+        else:
+            s = opts.settings if not opts.auto else polish.Settings(strength=opts.settings.strength,
+                                                                     straighten=opts.settings.straighten)
+            res = polish.polish(im, s)
+            out_im = filters.apply(res.image, opts.filter_name, opts.filter_strength)
+            after = metrics.rate(res.image, gh)          # filters change the look, not the score
+            t = rarity.tier(after)
+            out_dir = opts.out_dir or (p.parent / "Polished")
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out = out_dir / (p.stem + "_goodeye.jpg")
+            out_im.save(out, quality=94)
+            changes = list(res.changes)
+            if gh:
+                changes.append(("Golden hour light", "taken near sunrise or sunset, so it gets a light bonus"))
+            card = Card(p, out, before.score, max(after.score, before.score), t, rarity.STARS[t], changes, gh)
+        cards.append(card)
+        if progress:
+            progress(i + 1, len(paths), card)
+    return cards
+
+
+def summary(cards: list[Card]) -> dict:
+    done = [c for c in cards if c.skipped is None]
+    tiers = {t: sum(1 for c in done if c.tier == t) for t in rarity.TIERS}
+    gain = (sum(c.after for c in done) - sum(c.before for c in done)) / max(1, len(done))
+    return {"polished": len(done), "skipped": len(cards) - len(done), "tiers": tiers,
+            "average_gain": round(gain, 1)}

@@ -1,0 +1,6 @@
+flet==1.1.4
+pillow
+numpy
+pillow-heif
+rawpy; platform_system == "Windows"
+opencv-python-headless; platform_system == "Windows"
