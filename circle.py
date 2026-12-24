@@ -51,12 +51,15 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
         photo.content = ft.Container(ft.Text("Tap photo to open", color="white", size=12),
                                      bgcolor="#B30A0C14", padding=ft.Padding.symmetric(vertical=4, horizontal=10))
         photo.alignment = ft.Alignment(1, 1); photo.padding = 8
-    score = ft.Row([ft.Text(str(c.after), size=44 * k, weight=ft.FontWeight.BOLD, color=TXT),
-                    ft.Column([ft.Text("score", color=SUB, size=13 * k),
-                               ft.Container(ft.Text(f"+{c.after - c.before} from {c.before}", color="#5ADC8C", size=12 * k),
-                                            bgcolor="#16462E", padding=ft.Padding.symmetric(vertical=2 * k, horizontal=8 * k))],
-                              spacing=2 * k)],
-                   alignment=ft.MainAxisAlignment.CENTER, spacing=12 * k)
+    ring = 84 * k                                # score in a ring of the tier colour, at the left
+    score = ft.Row([ft.Container(ft.Text(str(c.after), size=36 * k, weight=ft.FontWeight.BOLD, color=TXT),
+                                 width=ring, height=ring, border_radius=ring, bgcolor="#0E0F16",
+                                 border=ft.Border.all(6 * k, color), alignment=ft.Alignment(0, 0)),
+                    ft.Column([ft.Text("score", color=SUB, size=14 * k),
+                               ft.Container(ft.Text(f"+{c.after - c.before} from {c.before}", color="#5ADC8C", size=13 * k),
+                                            bgcolor="#16462E", padding=ft.Padding.symmetric(vertical=4 * k, horizontal=10 * k))],
+                              spacing=4 * k)],
+                   alignment=ft.MainAxisAlignment.START, spacing=14 * k)
     lines = [ft.Text(f"• {what}: {why}", color=TXT, size=12.5 * k, no_wrap=not big,
                      overflow=None if big else ft.TextOverflow.ELLIPSIS) for what, why in c.changes[:(4 if big else 2)]]
     extra = []
