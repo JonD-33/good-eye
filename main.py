@@ -120,6 +120,24 @@ async def main(page: ft.Page):
         if page.views:
             page.views.pop(); page.update()
 
+    def tips_hint():
+        """A one-time pointer to the Settings tab, where shooting tips can be turned off."""
+        box = ft.Container(padding=ft.Padding.symmetric(vertical=10, horizontal=14), bgcolor="#262036",
+                           border=ft.Border.all(1, "#7C5CFF"), border_radius=14)
+
+        def got_it(e):
+            store.settings.tips_hint_seen = True; collection.save(store)
+            box.visible = False; page.update()
+        box.content = ft.Row([
+            ft.Icon(ft.Icons.LIGHTBULB, color="#FFC440"),
+            ft.Column([ft.Text("Tips show how to make each photo even better.", color=TXT, size=13),
+                       ft.Text("Don't want them? Turn them off in Settings, down here.", color=SUB, size=12)],
+                      spacing=2, expand=True),
+            ft.Column([ft.Icon(ft.Icons.SOUTH_EAST, color="#7C5CFF"),
+                       ft.TextButton("Got it", on_click=got_it)], spacing=0,
+                      horizontal_alignment=ft.CrossAxisAlignment.END)], spacing=10)
+        return box
+
     def show_circle(k=0):
         state["group_i"] = k
         groups = state.get("groups") or [state["cards"]]
@@ -131,8 +149,11 @@ async def main(page: ft.Page):
         circ = CardCircle(page, cards, store.settings, TIER_COLOR, open_photo, lambda: show(summary_view()))
         state["circle"] = circ
         refresh_status()
-        show(ft.Column([circ.view, status_box, big_button("See the summary", lambda e: show(summary_view()))],
-                       expand=True))
+        parts = [circ.view, status_box, big_button("See the summary", lambda e: show(summary_view()))]
+        st = store.settings
+        if st.shooting_tips and not st.tips_hint_seen and any(getattr(c, "tip", None) for c in cards):
+            parts.insert(1, tips_hint())                # one time only: where to turn tips off
+        show(ft.Column(parts, expand=True))
         circ.start()
 
     # ---------- summary ----------
@@ -142,7 +163,8 @@ async def main(page: ft.Page):
                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
                 for t, n in s["tiers"].items() if n or t != rarity.SECRET]
         return ft.Column([ft.Text("Summary", size=24, weight=ft.FontWeight.BOLD, color=TXT),
-                          ft.Text(f"{s['polished']} polished, {s['skipped']} near-same shots left as they were", color=SUB),
+                          ft.Text(f"{s['polished']} polished" + (f", best picked in {s['bursts']} burst{'s' if s['bursts'] != 1 else ''}"
+                                                                if s.get('bursts') else ""), color=SUB),
                           ft.Text(f"Average score change: +{s['average_gain']}", color=TXT),
                           *([ft.Text("Your other photos are still being polished. Their cards join your collection when they're done.",
                                      color=SUB, size=13)] if state.get("waiting", 0) > 0 else []),
@@ -316,8 +338,8 @@ async def main(page: ft.Page):
             sw("Card reveal", "card_reveal", "Turn it off for a plain grid of photos."),
             sw("Rarities and collecting", "rarities", "Turn it off to hide tiers and unlocks. Every filter stays available."),
             ft.Text("Photos", color=TXT, size=18, weight=ft.FontWeight.W_600),
-            sw("Shooting tips", "shooting_tips", "Off unless you turn it on. Only a tip, nothing to keep up with."),
-            sw("Blink and blur check", "blink_blur_check", "Keeps the sharpest of near-same shots."),
+            sw("Shooting tips", "shooting_tips", "Ideas to make each photo even better. Turn them off any time."),
+            sw("Best of a burst", "blink_blur_check", "Marks the best shot when you took several near-same ones."),
             sw("Golden hour check", "golden_hour_check", "Uses the photo's own time and place, worked out on your phone."),
             ft.Text("Saved and shared photos are always plain photos, never cards.", color=SUB, size=12)])
 

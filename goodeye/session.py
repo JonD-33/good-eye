@@ -33,8 +33,10 @@ class Card:
     stars: int
     changes: list
     golden_hour: bool | None
-    skipped: str | None = None        # why a photo was left out, e.g. "Blurry" in a burst
-    tip: str | None = None            # one idea for next time (shown only if shooting tips are on)
+    skipped: str | None = None        # kept for old data; near-same shots are no longer left out
+    tip: str | None = None            # one idea for next time (shown while shooting tips are on)
+    burst_size: int = 1               # how many near-same shots this one was taken with
+    best_of_burst: bool = False       # the best of those near-same shots
 
 
 def tip_for(r: metrics.Rating) -> str | None:
@@ -55,13 +57,13 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
     paths = [Path(p) for p in paths]
     # small copies for scoring and the near-same check; the full photo is opened only to polish it
     images = [photoio.open_small(p) for p in paths]
-    skip: dict[int, str] = {}
+    # near-same shots (a burst) are all scored and polished on their own merits; the best one is marked
+    burst_of: dict[int, tuple[int, bool]] = {}
     if opts.blink_blur_check and len(images) > 1:
         for group in duplicates.bursts(images):
             best = duplicates.keep_best(images, group)
             for i in group:
-                if i != best:
-                    skip[i] = "Near-same shot, a sharper one was kept"
+                burst_of[i] = (len(group), i == best)
     cards = []
     for i, (p, im) in enumerate(zip(paths, images)):
         info = photoio.read_info(p)
@@ -70,28 +72,25 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
             lat, lon = opts.home_lat, opts.home_lon
         gh = sun.is_golden_hour(info.taken, lat, lon) if opts.golden_hour_check else None
         before = metrics.rate(im, gh)
-        if i in skip:
-            card = Card(p, None, before.score, before.score, rarity.tier(before),
-                        rarity.STARS[rarity.tier(before)], [], gh, skipped=skip[i])
-        else:
-            s = opts.settings if not opts.auto else polish.Settings(strength=opts.settings.strength,
-                                                                     straighten=opts.settings.straighten)
-            full = photoio.open_photo(p)
-            res = polish.polish(full, s, preview=im)
-            out_im = filters.apply(res.image, opts.filter_name, opts.filter_strength)
-            small_after = res.image.copy(); small_after.thumbnail((1024, 1024))
-            after = metrics.rate(small_after, gh)        # filters change the look, not the score
-            t = rarity.tier(after)
-            out_dir = opts.out_dir or (p.parent / "Polished")
-            out_dir.mkdir(parents=True, exist_ok=True)
-            out = out_dir / (p.stem + "_goodeye.jpg")
-            out_im.save(out, quality=94)
-            changes = list(res.changes)
-            del full, out_im, res
-            if gh:
-                changes.append(("Golden hour light", "taken near sunrise or sunset, so it gets a light bonus"))
-            card = Card(p, out, before.score, max(after.score, before.score), t, rarity.STARS[t], changes, gh,
-                        tip=tip_for(before))
+        s = opts.settings if not opts.auto else polish.Settings(strength=opts.settings.strength,
+                                                                 straighten=opts.settings.straighten)
+        full = photoio.open_photo(p)
+        res = polish.polish(full, s, preview=im)
+        out_im = filters.apply(res.image, opts.filter_name, opts.filter_strength)
+        small_after = res.image.copy(); small_after.thumbnail((1024, 1024))
+        after = metrics.rate(small_after, gh)        # filters change the look, not the score
+        t = rarity.tier(after)
+        out_dir = opts.out_dir or (p.parent / "Polished")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = out_dir / (p.stem + "_goodeye.jpg")
+        out_im.save(out, quality=94)
+        changes = list(res.changes)
+        del full, out_im, res
+        if gh:
+            changes.append(("Golden hour light", "taken near sunrise or sunset, so it gets a light bonus"))
+        size, best = burst_of.get(i, (1, False))
+        card = Card(p, out, before.score, max(after.score, before.score), t, rarity.STARS[t], changes, gh,
+                    tip=tip_for(before), burst_size=size, best_of_burst=best)
         cards.append(card)
         if progress:
             progress(i + 1, len(paths), card)
@@ -103,4 +102,5 @@ def summary(cards: list[Card]) -> dict:
     tiers = {t: sum(1 for c in done if c.tier == t) for t in rarity.TIERS}
     gain = (sum(c.after for c in done) - sum(c.before for c in done)) / max(1, len(done))
     return {"polished": len(done), "skipped": len(cards) - len(done), "tiers": tiers,
+            "bursts": sum(1 for c in done if c.best_of_burst),
             "average_gain": round(gain, 1)}

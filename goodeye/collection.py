@@ -17,7 +17,9 @@ UNLOCKS = [  # (name, tier needed, how many)
 class Settings:
     card_reveal: bool = True
     rarities: bool = True
-    shooting_tips: bool = False
+    shooting_tips: bool = True        # on from the start; one switch in Settings turns them off
+    tips_hint_seen: bool = False      # the one-time pointer to that switch
+    version: int = 2
     blink_blur_check: bool = True
     golden_hour_check: bool = True
     home_lat: float | None = None
@@ -44,7 +46,10 @@ def load(path: Path | None = None) -> Store:
     raw = json.loads(path.read_text(encoding="utf-8"))
     s = Store(cards=raw.get("cards", []), unlocked=raw.get("unlocked", []),
               seen_secret=raw.get("seen_secret", False))
-    s.settings = Settings(**{k: v for k, v in raw.get("settings", {}).items() if k in Settings.__annotations__})
+    raw_set = raw.get("settings", {})
+    s.settings = Settings(**{k: v for k, v in raw_set.items() if k in Settings.__annotations__})
+    if raw_set.get("version", 1) < 2:      # tips used to start off; they now start on
+        s.settings.shooting_tips = True; s.settings.version = 2
     return s
 
 

@@ -13,6 +13,9 @@ def test_run_makes_copies_and_cards(tmp_path):
     assert all(p.exists() for p in paths)                      # originals still there
     done = [c for c in cards if c.skipped is None]
     assert done and all(c.output.exists() for c in done)
-    assert any(c.skipped for c in cards)                       # the blurry near-same shot is left out
+    assert not any(c.skipped for c in cards)                   # near-same shots are kept and scored
+    burst = [c for c in cards if c.burst_size == 2]
+    assert len(burst) == 2 and sum(c.best_of_burst for c in burst) == 1
+    assert next(c for c in burst if c.best_of_burst).source.name == "p1.jpg"   # the sharp one wins
     s = session.summary(cards)
     assert s["polished"] == len(done) and sum(s["tiers"].values()) == len(done)

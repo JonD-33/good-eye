@@ -32,13 +32,18 @@ def test_main_flow(tmp_path, monkeypatch):
         circ_col = body.content.controls[0]                     # the card circle
         stack = circ_col.controls[2].content
         boxes = {b.key: b for b in stack.controls if str(getattr(b, "key", "")).startswith("card")}
-        assert len(boxes) == 2                                  # the near-same blurry shot is left out
+        assert len(boxes) == 3                                  # near-same shots are kept too
+        hint = body.content.controls[1]                         # first time: pointer to where tips turn off
+        assert "Turn them off in Settings" in hint.content.controls[1].controls[1].value
+        hint.content.controls[2].controls[1].on_click(None)     # Got it
+        from goodeye import collection as col_
+        assert col_.load().settings.tips_hint_seen
         dots = circ_col.controls[3]
-        assert [d.width for d in dots.controls] == [22, 10]     # card 1 in front
+        assert [d.width for d in dots.controls] == [22, 10, 10] # card 1 in front
         circ_col.controls[2].on_horizontal_drag_end(types.SimpleNamespace(primary_velocity=-800))  # swipe left
-        assert [d.width for d in dots.controls] == [10, 22]
+        assert [d.width for d in dots.controls] == [10, 22, 10]
         boxes["card0"].on_click(None)                           # tap the side card: it comes round
-        assert [d.width for d in dots.controls] == [22, 10]
+        assert [d.width for d in dots.controls] == [22, 10, 10]
         boxes["card0"].on_click(None)                           # tap the front card: full screen card
         assert len(page.views) == 1 and page.views[-1].route == "/card"
         card = page.views[-1].controls[1].controls[0]           # silver frame -> card -> column
@@ -61,7 +66,7 @@ def test_main_flow(tmp_path, monkeypatch):
         await b2.content.controls[-2].on_click(None)
         assert b2.content.controls[0].value.endswith("photos polished")
     asyncio.run(go())
-    assert len(list((tmp_path / "Polished").iterdir())) == 2
+    assert len(list((tmp_path / "Polished").iterdir())) == 3   # every shot is polished, near-same ones too
 
 
 def test_circle_holds_the_whole_batch():
@@ -105,9 +110,9 @@ def test_big_pick_in_groups_of_ten(tmp_path, monkeypatch):
         assert len([b for b in stack.controls if str(getattr(b, "key", "")).startswith("card")]) == 10
         for _ in range(200):                                     # let the last 3 finish behind the circle
             await asyncio.sleep(0.05)
-            if isinstance(col.controls[1].content, ft.OutlinedButton):
+            if isinstance(col.controls[-2].content, ft.OutlinedButton):
                 break
-        nxt = col.controls[1].content
+        nxt = col.controls[-2].content
         assert nxt.content == "See the next 3 cards"
         nxt.on_click(None)
         stack2 = body.content.controls[0].controls[2].content

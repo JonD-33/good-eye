@@ -76,12 +76,19 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
         head = ft.Row([tier_name(c.tier, color, 21 * k),
                        ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=16 * k) for _ in range(c.stars)], spacing=0)],
                       spacing=8 * k)
+    if getattr(c, "burst_size", 1) > 1:          # near-same shots: the best one says so
+        best = c.best_of_burst
+        badge = ft.Container(ft.Text(f"Best of {c.burst_size}" if best else f"1 of {c.burst_size} alike",
+                                     size=11 * k, weight=ft.FontWeight.BOLD, color="#1A1406" if best else SUB),
+                             bgcolor="#FFC440" if best else "#262A3A",
+                             padding=ft.Padding.symmetric(vertical=2 * k, horizontal=7 * k))
+        head = ft.Row([head, badge], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
     else:
         head = ft.Text(c.source.name, color=SUB, size=14 * k, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
     tier = c.tier if st.rarities else ""
     inner_photo = ft.Container(
         image=ft.DecorationImage(src=preview_of(c.output), fit=ft.BoxFit.COVER),
-        height=width * 0.86 - 10 * k, on_click=on_photo)
+        height=width * 0.74 - 10 * k, on_click=on_photo)
     if big:
         inner_photo.content = ft.Container(ft.Text("Tap photo to open", color="white", size=12),
                                            bgcolor="#B30A0C14", padding=ft.Padding.symmetric(vertical=4, horizontal=10))
@@ -99,14 +106,20 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
                                             bgcolor="#16462E", padding=ft.Padding.symmetric(vertical=4 * k, horizontal=10 * k))],
                               spacing=4 * k)],
                    alignment=ft.MainAxisAlignment.START, spacing=14 * k)
+    tip_on = st.shooting_tips and getattr(c, "tip", None)
+    keep = 4 if big else (1 if tip_on else 2)
     lines = [ft.Text(f"• {what}: {why}", color=TXT, size=12.5 * k, no_wrap=not big,
-                     overflow=None if big else ft.TextOverflow.ELLIPSIS) for what, why in c.changes[:(4 if big else 2)]]
+                     overflow=None if big else ft.TextOverflow.ELLIPSIS) for what, why in c.changes[:keep]]
+    if tip_on and not big:                      # one line of the tip on the card; the full tip opens with it
+        lines.append(ft.Row([ft.Icon(ft.Icons.LIGHTBULB, color="#FFC440", size=14 * k),
+                             ft.Text(c.tip, color="#FFD98A", size=12 * k, no_wrap=True,
+                                     overflow=ft.TextOverflow.ELLIPSIS, expand=True)], spacing=4 * k))
     extra = []
     if big and getattr(c, "golden_hour", None):
         extra.append(ft.Container(ft.Text("Golden hour", color="#FFC440", size=13, weight=ft.FontWeight.W_600),
                                   bgcolor="#14100A", padding=ft.Padding.symmetric(vertical=4, horizontal=10)))
     if big and st.shooting_tips and getattr(c, "tip", None):
-        extra.append(ft.Container(ft.Column([ft.Text("Idea for next time, if you like", color=TXT, size=13,
+        extra.append(ft.Container(ft.Column([ft.Text("How to make it even better", color=TXT, size=13,
                                                      weight=ft.FontWeight.W_600),
                                              ft.Text(c.tip, color=SUB, size=13)], spacing=2),
                                   bgcolor="#222434", padding=10))
