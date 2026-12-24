@@ -6,7 +6,7 @@ Run: python tools/make_splash.py  (writes assets/splash.webp and a small preview
 import math, os, sys
 from pathlib import Path
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGO = ROOT / "tools" / "splash_logo.png"   # logo with the camera lens reflections (tools: see splash_camera.py)
@@ -56,33 +56,37 @@ def puck_back(fw, d):
 
 
 def puck(scale, angle):
-    """Logo as a puck seen at `angle` around a fixed vertical axis through its centre."""
+    """Logo as a puck seen at `angle` around a fixed vertical axis through its centre.
+
+    One full turn reads as one turn: the face you see sits on the near side of the rim, so the rim
+    sweeps the same way all the way round, and the back shows mirrored, as a real back would."""
     d = max(2, int(D * scale)); th = THICK * scale
     c, s_ = math.cos(angle), math.sin(angle)
     fw = max(1, int(d * abs(c)))
-    off = th * s_                      # how far apart the two faces look
-    pad = int(abs(off) / 2) + 4
+    vis = 1 if c >= 0 else -1          # +1: the front faces us, -1: the back does
+    span = vis * th * s_               # from the hidden face to the visible one, across the screen
+    pad = int(abs(span) / 2) + 4
     out = Image.new("RGBA", (fw + 2 * pad, d), (0, 0, 0, 0))
-    x0 = pad - off / 2                 # back face position
-    steps = max(2, int(abs(off)))
+    x0 = pad - span / 2                # hidden face position
+    steps = max(2, int(abs(span)))
     for k in range(steps + 1):
         f = k / steps
         shade = 70 + 70 * math.sin(math.pi * f)
         col = (int(shade * .55) + 20, int(shade * .5) + 14, int(shade) + 50, 255)
         e = Image.new("RGBA", (fw, d), (0, 0, 0, 0))
         ImageDraw.Draw(e).ellipse([0, 0, fw - 1, d - 1], fill=col)
-        out.alpha_composite(e, (int(round(x0 + off * f)), 0))
+        out.alpha_composite(e, (int(round(x0 + span * f)), 0))
     if steps > 4:                      # grip ridges on the rim, like a lens barrel
         rd = ImageDraw.Draw(out)
         for k in range(1, steps, 3):
-            x = int(round(x0 + off * k / steps))
-            rd.arc([x, 0, x + fw - 1, d - 1], 95 if off > 0 else -85, 265 if off > 0 else 85,
+            x = int(round(x0 + span * k / steps))
+            rd.arc([x, 0, x + fw - 1, d - 1], 95 if span > 0 else -85, 265 if span > 0 else 85,
                    fill=(170, 175, 230, 110), width=max(1, int(K)))
-    fx = int(round(pad + off / 2))     # the face nearest the viewer
-    if c >= 0:
+    fx = int(round(pad + span / 2))    # the face nearest the viewer
+    if vis > 0:
         face = logo_full.resize((fw, d), Image.LANCZOS)
     else:
-        face = puck_back(fw, d)
+        face = ImageOps.mirror(puck_back(fw, d))
     out.alpha_composite(face, (fx, 0))
     return out
 
