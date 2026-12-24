@@ -45,7 +45,7 @@ async def main(page: ft.Page):
     page.services.append(picker)
 
     # ---------- home ----------
-    count = ft.Text("Pick photos to polish", size=22, weight=ft.FontWeight.BOLD, color=TXT)
+    count = ft.Text("Pick photos to take a look", size=22, weight=ft.FontWeight.BOLD, color=TXT)
     bank = ft.ResponsiveRow(spacing=6, run_spacing=6)            # the picked photos, shown with the chosen look
     auto_sw = ft.Switch(value=True, active_color=VIOLET)
     looks = list(filters.LOOKS)
@@ -152,7 +152,7 @@ async def main(page: ft.Page):
         chosen = [f.path for f in files if f.path]
         state["paths"] = chosen[:MAX_PHOTOS]
         n = len(state["paths"])
-        count.value = f"{n} photo{'s' if n != 1 else ''} to polish"
+        count.value = f"{n} photo{'s' if n != 1 else ''} in your sights"
         if n > GROUP:
             total = n * SECS_PER_PHOTO; first = GROUP * SECS_PER_PHOTO
             count.value += (f". They're polished in groups of {GROUP}, about {_say_time(total)} in all. "
@@ -445,14 +445,14 @@ async def main(page: ft.Page):
 
     def home_screen():
         if not getattr(home, "_has_button", False):
-            home.controls.append(big_button("Polish photos", start, "Your originals stay untouched"))
+            home.controls.append(big_button("Take a look", start, "Your originals stay untouched"))
             home.controls.append(ft.Container(height=4))
             home._has_button = True
         home.expand = True
         return home
 
     nav_bar = ft.NavigationBar(bgcolor=PANEL, on_change=nav_change, destinations=[
-        ft.NavigationBarDestination(icon=ft.Icons.AUTO_FIX_HIGH, label="Polish"),
+        ft.NavigationBarDestination(icon=ft.Icons.REMOVE_RED_EYE, label="Take a look"),
         ft.NavigationBarDestination(icon=ft.Icons.STYLE, label="Collection"),
         ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="Settings")])
     page.add(ft.SafeArea(body, expand=True))

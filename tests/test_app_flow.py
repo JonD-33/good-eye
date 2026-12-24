@@ -29,7 +29,7 @@ def test_main_flow(tmp_path, monkeypatch):
     async def go():
         page = FakePage(); await app.main(page)
         body = page.controls[0].content
-        await body.content.controls[-2].on_click(None)         # Polish photos
+        await body.content.controls[-2].on_click(None)         # Take a look
         circ_col = body.content.controls[0]                     # the card circle
         stack = circ_col.controls[2].content
         boxes = {b.key: b for b in stack.controls if str(getattr(b, "key", "")).startswith("card")}
@@ -105,7 +105,7 @@ def test_big_pick_in_groups_of_ten(tmp_path, monkeypatch):
     async def go():
         page = FakePage(); await app.main(page)
         body = page.controls[0].content
-        await body.content.controls[-2].on_click(None)          # Polish photos (picks 13)
+        await body.content.controls[-2].on_click(None)          # Take a look (picks 13)
         col = body.content
         stack = col.controls[0].controls[2].content
         assert len([b for b in stack.controls if str(getattr(b, "key", "")).startswith("card")]) == 10
@@ -139,7 +139,7 @@ def test_home_filter_preview_and_button_stay_put(tmp_path, monkeypatch):
         page = FakePage(); await app.main(page)
         home = page.controls[0].content.content
         scroll, button = home.controls[0], home.controls[-2]
-        assert "Polish photos" in button.content.controls[0].value and not scroll.controls[-1].visible is False
+        assert "Take a look" in button.content.controls[0].value and not scroll.controls[-1].visible is False
         choose = scroll.controls[2]
         await choose.on_click(None)
         bank, looks = scroll.controls[3], scroll.controls[7]
