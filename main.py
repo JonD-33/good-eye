@@ -338,7 +338,7 @@ async def main(page: ft.Page):
         ft.NavigationBarDestination(icon=ft.Icons.STYLE, label="Collection"),
         ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="Settings")])
     page.add(ft.SafeArea(body, expand=True))
-    splash_secs = float(os.environ.get("GOODEYE_SPLASH_SECONDS", "3.3"))
+    splash_secs = float(os.environ.get("GOODEYE_SPLASH_SECONDS", "4.1"))   # whole intro, incl. 1 s on the logo
     if splash_secs > 0:
         page.padding = 0
         show(ft.Container(ft.Image(src="splash.webp", fit=ft.BoxFit.COVER, gapless_playback=True),

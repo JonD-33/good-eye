@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 ROOT = Path(__file__).resolve().parents[1]
 LOGO = ROOT / "tools" / "splash_logo.png"   # logo with the camera lens reflections (tools: see splash_camera.py)
 K = float(os.environ.get("SPLASH_SCALE", "2"))   # 2 = HD (1080 x 2340), 1 = small preview size
-W, H, FPS, SECS = int(540 * K), int(1170 * K), 25, 3.6
+W, H, FPS, SECS = int(540 * K), int(1170 * K), 25, 4.1   # spin ends at 3.05 s, then the logo holds still for 1 s
 N = int(FPS * SECS)
 D = int(400 * K)             # logo diameter when settled
 THICK = 34 * K               # puck thickness in px at full size
@@ -192,7 +192,7 @@ def frame(i):
 
 def main():
     frames = [frame(i) for i in range(N)]
-    durs = [1000 // FPS] * N; durs[-1] = 2000
+    durs = [1000 // FPS] * N; durs[-1] = 1000
     out = ROOT / "assets" / "splash.webp"
     frames[0].save(out, save_all=True, append_images=frames[1:], duration=durs, loop=1, quality=82, method=4)
     if len(sys.argv) > 1:   # optional preview GIF path
