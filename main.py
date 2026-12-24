@@ -4,7 +4,7 @@ import asyncio
 import os
 import flet as ft
 from goodeye import session, filters, rarity, polish, collection
-from circle import CardCircle
+from circle import CardCircle, tier_name, tier_frame, silver_frame, preview_of
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
 VIOLET = "#7C5CFF"; CYAN = "#26C6FA"
@@ -359,7 +359,7 @@ async def main(page: ft.Page):
         hero = []
         if best:
             col = TIER_COLOR[best.tier] if store.settings.rarities else VIOLET
-            hero = [ft.Container(ft.Image(src=str(best.output), fit=ft.BoxFit.COVER), height=200, border_radius=16,
+            hero = [ft.Container(ft.Image(src=str(best.output), fit=ft.BoxFit.COVER), height=200,
                                  border=ft.Border.all(4, col), clip_behavior=ft.ClipBehavior.HARD_EDGE,
                                  on_click=lambda e: open_photo(best.output),
                                  shadow=ft.BoxShadow(blur_radius=40, color=ft.Colors.with_opacity(0.35, col)))]
@@ -668,8 +668,8 @@ async def main(page: ft.Page):
         done = [c for c in state["cards"] if c.skipped is None and not c.deleted]
         state["onscreen"] = done
         grid = ft.GridView(runs_count=3, spacing=6, run_spacing=6, expand=True, controls=[
-            ft.Container(ft.Image(src=str(c.output), fit=ft.BoxFit.COVER, border_radius=8),
-                         border=ft.Border.all(3, "#3CD282") if c.kept else None, border_radius=10,
+            ft.Container(ft.Image(src=str(c.output), fit=ft.BoxFit.COVER),
+                         border=ft.Border.all(3, "#3CD282") if c.kept else None,
                          on_click=lambda e, p=c.output: open_photo(p),
                          on_long_press=lambda e, c=c: card_menu(c, after=lambda w: show(plain_view())))
             for c in done])
@@ -706,15 +706,27 @@ async def main(page: ft.Page):
                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
             ft.ProgressBar(value=min(1, nxt[3] / nxt[2]), color=TIER_COLOR[nxt[1]], bgcolor="#2C2F40")]),
             bgcolor=PANEL, border_radius=16, padding=14)] if nxt else [])
-        grid = ft.GridView(runs_count=3, spacing=8, run_spacing=8, child_aspect_ratio=0.72, expand=True, controls=[
-            ft.Container(ft.Column([ft.Text(c["tier"].upper(), size=10, color=TIER_COLOR[c["tier"]], weight=ft.FontWeight.BOLD),
-                                    ft.Image(src=c["path"], fit=ft.BoxFit.COVER, border_radius=8, height=90),
-                                    ft.Text(str(c["score"]), color=TXT, weight=ft.FontWeight.BOLD)], spacing=4),
-                         border=ft.Border.all(3, TIER_COLOR[c["tier"]]), border_radius=12, padding=6, bgcolor=PANEL,
-                         on_click=lambda e, p=c["path"]: open_photo(p),
-                         on_long_press=lambda e, c=c: card_menu(c, in_collection=True,
-                                                                after=lambda w: show(collection_view())))
-            for c in reversed(store.cards)])
+        def mini_card(c):
+            """A small copy of the approved card: square corners, bold silver frame, the tier colour only
+            on the name and the thin outline round the photo."""
+            t = c["tier"]; col = TIER_COLOR[t]; k = 0.4
+            head = ft.Row([tier_name(t, col, 10),
+                           ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=8) for _ in range(rarity.STARS[t])],
+                                  spacing=0)], spacing=3)
+            photo = tier_frame(t, col, k, ft.Container(image=ft.DecorationImage(src=preview_of(c["path"]),
+                                                                                  fit=ft.BoxFit.COVER), expand=True),
+                               padding=2, expand=True)
+            face = ft.Container(ft.Column([head, photo,
+                                           ft.Text(str(c["score"]), color=TXT, size=14, weight=ft.FontWeight.BOLD)],
+                                          spacing=4), bgcolor=PANEL, padding=6, expand=True)
+            box = silver_frame(face, None, None, edge=4)
+            box.expand = True
+            box.on_click = lambda e, p=c["path"]: open_photo(p)
+            box.on_long_press = lambda e, c=c: card_menu(c, in_collection=True, after=lambda w: show(collection_view()))
+            return box
+
+        grid = ft.GridView(runs_count=3, spacing=8, run_spacing=8, child_aspect_ratio=0.68, expand=True,
+                           controls=[mini_card(c) for c in reversed(store.cards)])
         if not store.settings.rarities:
             return ft.Column([ft.Text("My collection", size=24, weight=ft.FontWeight.BOLD, color=TXT),
                               ft.Text("Rarities and collecting are off in Settings.", color=SUB)])

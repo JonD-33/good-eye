@@ -149,9 +149,9 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
     return inner
 
 
-def silver_frame(content, width, height):
+def silver_frame(content, width, height, edge=None):
     """Bold silver edge with square corners; the gradient moves to make a gleam run round it."""
-    return ft.Container(content, width=width, height=height, padding=width * 0.028,
+    return ft.Container(content, width=width, height=height, padding=edge if edge is not None else width * 0.028,
                         gradient=ft.LinearGradient(begin=ft.Alignment(-1, -1), end=ft.Alignment(1, 1), colors=SILVER),
                         animate=ft.Animation(1400, ft.AnimationCurve.EASE_IN_OUT))
 
