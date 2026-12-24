@@ -1,4 +1,5 @@
-"""Detailed head-on pro camera for the splash: long lens with hood pointing at the viewer, no brand."""
+"""Detailed head-on pro camera for the splash: long lens with hood pointing at the viewer, no brand.
+Its front ring uses the Good Eye logo's lens scales (tools/lens_ring.png), so it matches the puck."""
 import math, numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 SS = 2
@@ -25,6 +26,17 @@ def radial_button(d, x, y, r, base, hi):
         t = k / r
         c = tuple(int(base[i] * t + hi[i] * (1 - t)) for i in range(3))
         d.ellipse([x - k - r * .15 * (1 - t), y - k - r * .15 * (1 - t), x + k - r * .15 * (1 - t), y + k - r * .15 * (1 - t)], fill=c)
+
+_RING = None
+
+
+def _lens_ring(px):
+    global _RING
+    if _RING is None:
+        from pathlib import Path
+        _RING = Image.open(Path(__file__).resolve().parent / 'lens_ring.png').convert('RGBA')
+    return _RING.resize((px, px), Image.LANCZOS)
+
 
 def camera(w=1000, h=900, with_center=False):
     W, H = w * SS, h * SS; s = SS * 1.0
@@ -148,12 +160,13 @@ def camera(w=1000, h=900, with_center=False):
     for k in range(10):    # ribs inside the hood, getting smaller toward the glass
         t = k / 10; rr = Rr * (.92 - .14 * t); yy = fy - 10 * s * t
         d.ellipse([fx - rr, yy - rr, fx + rr, yy + rr], outline=(22, 22, 26), width=max(1, int(1.5 * s)))
-    gx, gy = fx, fy - 10 * s; gr = Rr * .8
-    d.ellipse([gx - gr, gy - gr, gx + gr, gy + gr], fill=(20, 20, 24))
-    d.ellipse([gx - gr, gy - gr, gx + gr, gy + gr], outline=(170, 172, 186), width=int(3 * s))
-    for k in range(80):    # front ring engraving ticks
-        a = k * 2 * math.pi / 80
-        d.line([(gx + math.cos(a) * gr * .9, gy + math.sin(a) * gr * .9), (gx + math.cos(a) * gr * .96, gy + math.sin(a) * gr * .96)], fill=(96, 98, 112), width=max(1, int(1.2 * s)))
+    gx, gy = fx, fy - 10 * s
+    ringR = Rr * .9                       # front ring: the same scales as the Good Eye puck
+    gr = ringR * 362 / 482 / .86          # glass fills the ring's opening
+    d.ellipse([gx - ringR, gy - ringR, gx + ringR, gy + ringR], fill=(10, 11, 22))
+    ring = _lens_ring(int(2 * ringR))
+    im.alpha_composite(ring, (int(gx - ring.width / 2), int(gy - ring.height / 2)))
+    d = ImageDraw.Draw(im)
     # black glass: layered elements with depth, coating colours and reflections
     for rr, c in [(.86, (8, 8, 11)), (.76, (18, 18, 26)), (.64, (5, 5, 9)), (.5, (22, 20, 38)), (.36, (3, 3, 6)), (.2, (14, 14, 22))]:
         d.ellipse([gx - gr * rr, gy - gr * rr, gx + gr * rr, gy + gr * rr], fill=c)
