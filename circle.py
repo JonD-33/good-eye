@@ -311,7 +311,8 @@ class CardCircle:
         self.view = ft.Column([
             ft.Text("You have a Good Eye", size=22, weight=ft.FontWeight.BOLD, color=TXT,
                     text_align=ft.TextAlign.CENTER),
-            ft.GestureDetector(content=self.stack, on_horizontal_drag_end=self.swipe),
+            ft.GestureDetector(content=self.stack, on_horizontal_drag_start=self.drag_start,
+                               on_horizontal_drag_update=self.drag_move, on_horizontal_drag_end=self.swipe),
             self.dots,
             ft.Text("Swipe to turn. Tap the front card to open it, hold it to save or delete.", color=SUB, size=12,
                     text_align=ft.TextAlign.CENTER),
@@ -390,10 +391,24 @@ class CardCircle:
             tb.content.opacity = 0
         self.page.update()
 
+    def drag_start(self, e):
+        self._dx = 0.0
+
+    def drag_move(self, e):
+        d = getattr(e, "primary_delta", None)
+        if d is None:
+            ld = getattr(e, "local_delta", None)
+            d = getattr(ld, "x", 0) if ld is not None else 0
+        self._dx = getattr(self, "_dx", 0.0) + (d or 0)
+
     def swipe(self, e):
+        """A flick or a slow drag both turn the circle one card."""
         v = getattr(e, "primary_velocity", None) or getattr(e, "velocity_x", None) or 0
+        dx = getattr(self, "_dx", 0.0); self._dx = 0.0
         if v:
             self.turn(1 if v < 0 else -1)
+        elif abs(dx) > 40:
+            self.turn(1 if dx < 0 else -1)
 
     def tap(self, i):
         f = self.front()
