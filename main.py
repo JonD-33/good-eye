@@ -723,9 +723,10 @@ async def main(page: ft.Page):
             hidden = t == rarity.SECRET and n[t] == 0
             tiles.append(ft.Container(ft.Column([
                 ft.Text("?" if hidden else str(n[t]), size=22, weight=ft.FontWeight.BOLD, color=TXT),
-                ft.Text("???" if hidden else t, size=11, color=SUB if hidden else TIER_COLOR[t])],
+                ft.Text("???" if hidden else t, size=10, color=SUB if hidden else TIER_COLOR[t], no_wrap=True,
+                        overflow=ft.TextOverflow.VISIBLE)],
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
-                bgcolor=PANEL, border_radius=14, padding=8, expand=True))
+                bgcolor=PANEL, border_radius=14, padding=ft.Padding.symmetric(vertical=8, horizontal=2), expand=True))
         nxt = collection.next_unlock(store)
         unlock = ([ft.Container(ft.Column([
             ft.Text("Next unlock", color=SUB, size=12),
