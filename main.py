@@ -4,7 +4,7 @@ import asyncio
 import os
 import flet as ft
 from goodeye import session, filters, rarity, polish, collection
-from circle import CardCircle, tier_name, silver_frame, preview_of, card_bg, strip, card_face, gleam, ring_images
+from circle import CardCircle, tier_name, silver_frame, preview_of, card_bg, strip, card_face, glinting, ring_images
 from goodeye import cardbacks
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
@@ -708,15 +708,10 @@ async def main(page: ft.Page):
             face = card_face(best, store.settings, TIER_COLOR, w * 0.944,
                              on_photo=lambda e, p=best.output: open_photo(p))
             frame = silver_frame(face, w, w * 1.5)
-            parts.append(ft.Container(frame, margin=ft.Margin.only(top=10, bottom=10),
+            parts.append(ft.Container(glinting(frame), margin=ft.Margin.only(top=10, bottom=10),
                                       shadow=ft.BoxShadow(blur_radius=60, spread_radius=6, color="#668C5CFF")))
-            state["mp_frame"] = frame
-            try:                                      # the silver frame glints while this screen is up
-                page.run_task(gleam, frame, page, lambda f=frame: state.get("mp_frame") is f)
-            except Exception:
-                pass
         parts += [ft.Text("The top rating in Good Eye: 6 stars.", color=TXT, text_align=ft.TextAlign.CENTER),
-                  big_button("See your cards", lambda e: (state.pop("mp_frame", None), show_circle(0)))]
+                  big_button("See your cards", lambda e: show_circle(0))]
         return ft.Column(parts, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8,
                          scroll=ft.ScrollMode.AUTO, expand=True)
 

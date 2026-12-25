@@ -58,11 +58,105 @@ def spark(col):
     return glow
 
 
-for f in range(GLEAM_FRAMES):
-    gleam(f / GLEAM_FRAMES).save(OUT / f"gleam_{f:02d}.png", optimize=True)
-for f in range(SHINE_FRAMES):
-    shine(-0.4 + 1.8 * f / (SHINE_FRAMES - 1)).save(OUT / f"shine_{f:02d}.png", optimize=True)
+def gleam_card(w, h):
+    """Two lights running round the edge of a w by h card."""
+    def one(phase):
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0)); gd = ImageDraw.Draw(im)
+        per = 2 * (w + h); bwp = max(2, int(9 * w / 320))
+        for j in range(2):
+            u = ((phase + j * 0.5) % 1) * per
+            pts = []
+            for q in np.linspace(u - per * 0.07, u, 14):
+                q %= per
+                if q < w: pts.append((q, bwp / 2))
+                elif q < w + h: pts.append((w - bwp / 2, q - w))
+                elif q < 2 * w + h: pts.append((w - (q - w - h), h - bwp / 2))
+                else: pts.append((bwp / 2, h - (q - 2 * w - h)))
+            for k in range(len(pts) - 1):
+                gd.line([pts[k], pts[k + 1]], fill=(255, 255, 255, int(255 * k / len(pts))), width=bwp)
+            sparkle(gd, pts[-1][0], pts[-1][1], bwp * 2.2, 255)
+        return im.filter(ImageFilter.GaussianBlur(max(1, bwp / 4)))
+    return one
+
+
+def save_anim(frames, path, ms):
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=ms, loop=0, lossless=False, quality=80,
+                   method=4, minimize_size=True)
+
+
+# The gleam, as one picture that plays by itself (so the phone animates it with no work from the app):
+# two laps round the edge in 3.6 s, with the shine sweeping across at the start of each loop.
+def gleam_loop(w, h, path):
+    one = gleam_card(w, h); frames = []
+    n = 48
+    for f in range(n):
+        t = f / n * 3.6
+        im = one(t / 1.8 % 1)
+        p = -0.4 + 1.8 * (t / 0.6)
+        if p <= 1.4:
+            sd = ImageDraw.Draw(sh := Image.new("RGBA", (w, h), (0, 0, 0, 0)))
+            x0 = p * w
+            sd.polygon([(x0, 0), (x0 + w * .18, 0), (x0 + w * .18 - h * .35, h), (x0 - h * .35, h)], fill=(255, 255, 255, 70))
+            sd.polygon([(x0 + w * .22, 0), (x0 + w * .26, 0), (x0 + w * .26 - h * .35, h), (x0 + w * .22 - h * .35, h)],
+                       fill=(255, 255, 255, 90))
+            im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(3)))
+        frames.append(im)
+    save_anim(frames, path, 75)
+
+
+gleam_loop(360, 540, OUT / "gleam.webp")           # the cards in the circle (2 by 3)
+gleam_loop(360, 800, OUT / "gleam_tall.webp")      # the open card, which is taller
+
+
+# Sparkles twinkling round the front card: ten spots like the animation's, on a picture 1.4 times the card,
+# looping every 2.4 s. Four sets, so each card gets its own.
+def sparkles(seed, path):
+    import random
+    rnd = random.Random(seed)
+    cw, ch = 320, 480; W2, H2 = int(cw * 1.4), int(ch * 1.4); ox, oy = (W2 - cw) / 2, (H2 - ch) / 2
+    spots = []
+    for _ in range(10):
+        side = rnd.randrange(4); u = rnd.uniform(-0.5, 0.5)
+        ux, uy = [(u, -0.5), (0.5, u), (u, 0.5), (-0.5, u)][side]
+        ux += rnd.uniform(-0.06, 0.06); uy += rnd.uniform(-0.04, 0.04)
+        ph = rnd.uniform(0, 6.3); m = rnd.choice([2, 3, 4])
+        col = [(255, 240, 190), (200, 230, 255), (255, 255, 255)][int(ph * 10) % 3]
+        spots.append((ox + (ux + 0.5) * cw, oy + (uy + 0.5) * ch, ph, m, rnd.uniform(7, 22), col))
+    frames = []
+    n = 32
+    for f in range(n):
+        t = f / n * 2.4
+        im = Image.new("RGBA", (W2, H2), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        for x, y, ph, m, r, col in spots:
+            tw = 0.5 + 0.5 * math.sin(2 * math.pi * m * t / 2.4 + ph)
+            sparkle(d, x, y, r * (0.6 + 0.6 * tw), 255 * (0.5 + 0.5 * tw), col)
+        g = im.filter(ImageFilter.GaussianBlur(0.6)); g.alpha_composite(im)
+        frames.append(g)
+    save_anim(frames, path, 75)
+
+
+for k in range(4):
+    sparkles(11 + k * 7, OUT / f"sparks_{k}.webp")
+
+
+# Dust specks drifting over the ring, looping every 6 s (each moves a whole number of widths per loop).
+def dust(path):
+    W2, H2 = 400, 800; frames = []
+    n = 80
+    for f in range(n):
+        t = f / n * 6
+        im = Image.new("RGBA", (W2, H2), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        for k in range(18):
+            xx = (k * 89 + t / 6 * W2 * (1 + k % 3)) % W2
+            yy = (k * 151 - t / 6 * H2 * (1 + k % 2)) % H2
+            al = int(160 * (0.5 + 0.5 * math.sin(2 * math.pi * (1 + k % 3) * t / 6 + k)))
+            d.ellipse([xx - 1.5, yy - 1.5, xx + 1.5, yy + 1.5], fill=(255, 255, 255, al))
+        frames.append(im)
+    save_anim(frames, path, 75)
+
+
+dust(OUT / "dust.webp")
 for name, col in (("white", (255, 255, 255)), ("gold", (255, 240, 190)), ("blue", (200, 230, 255)),
                   ("violet", (210, 180, 255))):
     spark(col).save(OUT / f"spark_{name}.png", optimize=True)
-print("made", len(list(OUT.glob("*.png"))), "pictures in", OUT)
+print("made", sorted(p.name for p in OUT.iterdir()))

@@ -270,31 +270,24 @@ def silver_colors(p=None):
 
 
 def silver_frame(content, width, height, edge=None):
-    """Bold brushed-silver edge with square corners; gleam() runs a glint along it."""
+    """Bold brushed-silver edge with square corners; glinting() runs the light round it."""
     cols, stops = silver_colors()
     return ft.Container(content, width=width, height=height, padding=edge if edge is not None else width * 0.028,
                         gradient=ft.LinearGradient(begin=ft.Alignment(-1, -1), end=ft.Alignment(1, 1), colors=cols,
                                                    stops=stops))
 
 
-async def gleam(frame, page, alive):
-    """Keeps a bright glint sweeping across a silver frame, with a pause between sweeps, while alive() is true."""
-    t = 0.0
-    while alive():
-        p = (t % 2.2) / 1.6 * 1.3 - 0.15              # 1.6 s across, then a short rest
-        cols, stops = silver_colors(p if p <= 1.15 else None)
-        frame.gradient = ft.LinearGradient(begin=ft.Alignment(-1, -1), end=ft.Alignment(1, 1), colors=cols, stops=stops)
-        try:
-            page.update()
-        except Exception:
-            return
-        await asyncio.sleep(0.075); t += 0.075
+def glinting(frame, tall=False):
+    """A silver frame with the light running round its edge and the shine sweeping across, as in the animation.
+    The light is one picture that plays by itself, so the phone animates it with no work from the app."""
+    glint = ft.Container(ft.Image(src="ring/gleam_tall.webp" if tall else "ring/gleam.webp", fit=ft.BoxFit.FILL,
+                                  gapless_playback=True),
+                         left=0, top=0, right=0, bottom=0, ignore_interactions=True)
+    return ft.Stack([frame, glint])
 
 
 RING_SLOTS = 7          # the approved ring: a front card, two side cards, two off-screen, two backs at the top
 TURN = 300              # ms for one turn: quick, so a swipe answers at once
-FRAME = 0.075           # s between frames of the gleam and sparkles
-GLEAMS, SHINES = 24, 10
 
 
 def ring_image(c, st, width=540):
@@ -347,7 +340,7 @@ class CardCircle:
         self.H = self.cw * 1.975 + 16
         self.cx = W / 2; self.cy = self.cw * 1.165 + 8
         self.pos = 0.0; self.spread = 1.0
-        self._turned = False; self._settled_at = 0.0; self._t = 0.0
+        self._turned = False
         anim = lambda ms: ft.Animation(ms, ft.AnimationCurve.EASE_OUT_CUBIC)
         self.anim = anim
         # the tier-colour glow behind the front card
@@ -382,12 +375,13 @@ class CardCircle:
                 animate=anim(TURN), animate_position=anim(TURN), animate_opacity=anim(TURN)))
         # the light that runs round the front card's silver edge, the shine that sweeps it, and the sparkles
         fl, ft_ = self.cx - self.cw / 2, self.cy - self.ch / 2
-        self.gleam = overlay("ring/gleam_00.png", width=self.cw, height=self.ch, left=fl, top=ft_, opacity=0)
-        self.shine_img = overlay("ring/shine_00.png", width=self.cw, height=self.ch, left=fl, top=ft_, opacity=0)
-        self.sparks = [overlay("ring/spark_white.png", width=1, height=1, left=self.cx, top=self.cy, opacity=0)
-                       for _ in range(10)]
-        self.dust = [ft.Container(width=3, height=3, border_radius=2, bgcolor="white", opacity=0,
-                                  ignore_interactions=True) for _ in range(18)]
+        self.gleam = overlay("ring/gleam.webp", width=self.cw, height=self.ch, left=fl, top=ft_, opacity=0,
+                             animate_opacity=ft.Animation(200, ft.AnimationCurve.EASE_OUT))
+        self.sparkles = overlay("ring/sparks_0.webp", width=self.cw * 1.4, height=self.ch * 1.4,
+                                left=self.cx - self.cw * 0.7, top=self.cy - self.ch * 0.7, opacity=0,
+                                animate_opacity=ft.Animation(400, ft.AnimationCurve.EASE_OUT))
+        self.dust = overlay("ring/dust.webp", width=W, height=self.H, left=0, top=0, opacity=0,
+                            animate_opacity=ft.Animation(800, ft.AnimationCurve.EASE_OUT))
         # while turning: a glowing track round the ring, and glitter streaming along it
         self.ty, self.tr = self.cy + self.cw * 0.44, self.cw * 0.47
         track = [cv.Oval(self.cx - self.R, self.ty - self.tr, self.R * 2, self.tr * 2,
@@ -465,7 +459,7 @@ class CardCircle:
             box.visible = False
         order.sort(key=lambda t: t[0])
         self.stack.controls = ([self.glow, self.track] + self.trail + [b for _, b in order]
-                               + [self.gleam, self.shine_img] + self.sparks + self.dust)
+                               + [self.gleam, self.sparkles, self.dust])
         front = self.front()
         c = self.cards[front]
         col = self.tc.get(c.tier, "#7C5CFF") if self.st.rarities else "#7C5CFF"
@@ -544,10 +538,7 @@ class CardCircle:
         self.track.opacity = 1
         for im in self.trail:
             im.opacity = 1 if im._z > -0.3 else 0.45
-        self.gleam.opacity = 0; self.shine_img.opacity = 0
-        for s in self.sparks:
-            s.opacity = 0
-        self._settled_at = self._t + TURN / 1000
+        self.gleam.opacity = 0; self.sparkles.opacity = 0
         try:
             self.page.update()
         except Exception:
@@ -562,6 +553,7 @@ class CardCircle:
         for im in self.trail:
             im.opacity = 0
         self.track.opacity = 0
+        self.settle()
         try:
             self.page.update()
         except Exception:
@@ -607,70 +599,22 @@ class CardCircle:
                                      big=True), w, None)
         view = ft.View(route="/card", bgcolor="#0B0C11", padding=12, controls=[
             ft.Row([ft.TextButton("‹ Back to the circle", on_click=lambda e: self.close_card())]),
-            ft.Column([big], scroll=ft.ScrollMode.AUTO, expand=True,
+            ft.Column([glinting(big, tall=True)], scroll=ft.ScrollMode.AUTO, expand=True,
                       horizontal_alignment=ft.CrossAxisAlignment.CENTER)])
         self.page.views.append(view)
         self.page.update()
-        try:                                        # the silver frame glints while the card is open
-            self.page.run_task(gleam, big, self.page, lambda: bool(self.page.views) and self.page.views[-1] is view)
-        except Exception:
-            pass
+
 
     def close_card(self):
         if len(self.page.views) > 1 or (self.page.views and self.page.views[-1].route == "/card"):
             self.page.views.pop(); self.page.update()
 
     # ---------- gleam, shine and sparkles, as in the animation ----------
-    def _spots(self):
-        """Ten sparkle spots round the front card's edge, different for every card, as in the animation."""
-        rnd = random.Random(self.front() * 7 + 11)
-        out = []
-        for _ in range(10):
-            side = rnd.randrange(4); u = rnd.uniform(-0.5, 0.5)
-            ux, uy = [(u, -0.5), (0.5, u), (u, 0.5), (-0.5, u)][side]
-            ux += rnd.uniform(-0.06, 0.06); uy += rnd.uniform(-0.04, 0.04)
-            ph = rnd.uniform(0, 6.3)
-            col = ["gold", "blue", "white"][int(ph * 10) % 3]
-            out.append((ux, uy, ph, rnd.uniform(7, 22), col))
-        return out
-
-    async def shine(self):
-        """Runs while the circle is on screen, about 13 frames a second."""
-        spots, spots_for = None, None
-        k = self.cw / 320                                  # the animation's sizes were for 320-wide cards
-        while True:
-            self._t += FRAME
-            t = self._t
-            settle = t - self._settled_at                  # seconds since the front card landed
-            if settle >= 0 and self.spread >= 1:
-                f = self.front()
-                if spots_for != f:
-                    spots, spots_for = self._spots(), f
-                    for s, (_, _, _, _, col) in zip(self.sparks, spots):
-                        s.content.src = f"ring/spark_{col}.png"
-                self.gleam.content.src = f"ring/gleam_{int(t / 1.8 * GLEAMS) % GLEAMS:02d}.png"   # one lap in 1.8 s
-                self.gleam.opacity = 1
-                sf = int(settle / 0.6 * SHINES)            # the shine sweeps once, in 0.6 s
-                if sf < SHINES:
-                    self.shine_img.content.src = f"ring/shine_{sf:02d}.png"; self.shine_img.opacity = 1
-                else:
-                    self.shine_img.opacity = 0
-                grow = min(1.0, settle * 2.5)
-                for s, (ux, uy, ph, r, col) in zip(self.sparks, spots):
-                    tw = 0.5 + 0.5 * math.sin(t * (4 + ph) + ph * 2)
-                    rr = r * (0.6 + 0.6 * tw) * grow * k
-                    s.width = s.height = rr * 2
-                    s.left = self.cx + ux * self.cw - rr; s.top = self.cy + uy * self.ch - rr
-                    s.opacity = grow * (0.5 + 0.5 * tw)
-                for j, dd in enumerate(self.dust):         # a few drifting dust specks
-                    dd.left = (j * 89 + t * 30 * (1 + j % 3)) % self.W
-                    dd.top = (j * 151 - t * 40 * (1 + j % 2)) % self.H
-                    dd.opacity = 0.63 * min(1, settle * 2) * (0.5 + 0.5 * math.sin(t * 4 + j))
-            try:
-                self.page.update()
-            except Exception:
-                return
-            await asyncio.sleep(FRAME)
+    def settle(self):
+        """The front card has landed: its edge gleams and sparkles twinkle round it. These are pictures that play by
+        themselves, so nothing slows the next swipe."""
+        self.sparkles.content.src = f"ring/sparks_{self.front() % 4}.webp"
+        self.gleam.opacity = 1; self.sparkles.opacity = 1; self.dust.opacity = 1
 
     async def fan_out(self):
         """The cards arrive piled in the middle and fan out into the ring while it turns in, as in the animation."""
@@ -692,7 +636,6 @@ class CardCircle:
         self.place_trail(); self.track.opacity = 1
         for im in self.trail:
             im.opacity = 1 if im._z > -0.3 else 0.45
-        self._settled_at = self._t + 1.2
         try:
             self.page.update()
         except Exception:
@@ -701,7 +644,6 @@ class CardCircle:
         for b in self.boxes + self.extra:
             b.animate = b.animate_position = self.anim(TURN)
         await self._fade_trail()
-        await self.shine()
 
     def start(self):
         try:

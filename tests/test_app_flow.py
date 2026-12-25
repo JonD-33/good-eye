@@ -50,7 +50,7 @@ def test_main_flow(tmp_path, monkeypatch):
         assert [d.width for d in dots.controls] == [22, 10, 10]
         boxes["card0"].on_click(None)                           # tap the front card: full screen card
         assert len(page.views) == 1 and page.views[-1].route == "/card"
-        card = page.views[-1].controls[1].controls[0]           # silver frame -> card -> column
+        card = page.views[-1].controls[1].controls[0].controls[0]   # glint stack -> silver frame -> card -> column
         photo = card.content.content.controls[1].content         # photo (inside its padding)
         photo.on_click(None)                                    # tap the photo: the photo itself
         assert len(page.views) == 2 and page.views[-1].route == "/photo"
