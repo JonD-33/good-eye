@@ -43,13 +43,16 @@ def test_tiers_order_and_stars():
 
 
 def test_tier_rules():
-    """The tier follows the score out of 100, and a perfect score needs bonus points."""
+    """The tier follows the score out of 100, and a top score needs bonus parts for how it was shot."""
     base = dict(sharpness=100, exposure=100, level=100, composition=100, tilt=0, on_thirds=False,
                 on_golden_ratio=True, technical=100, color=100)
     plain = metrics.Rating(**base)
-    assert plain.score == 90 and rarity.tier(plain) == "Diamond"
-    best = metrics.Rating(finds=["Smile", "Leading lines", "Golden hour light"], light_bonus=5, **base)
+    assert plain.score == 84 and rarity.tier(plain) == "Ruby"         # perfectly taken, golden spiral, nothing else
+    assert plain.parts == [(24, "golden spiral")] and plain.bonus == 24
+    best = metrics.Rating(finds=["Smile", "Leading lines", "Symmetry", "Natural frame"], golden_hour=True, **base)
     assert best.score == 100 and rarity.tier(best) == "Masterpiece"
+    assert best.bonus == 40 and sum(p for p, _ in best.parts) == 40     # the parts add up to the bonus
+    assert ("golden hour" in [n for _, n in best.parts]) and best.parts[0] == (24, "golden spiral")
     assert [rarity.tier_for(s) for s in (59, 60, 70, 80, 90, 95, 97)] == \
         ["Quartz", "Sapphire", "Emerald", "Ruby", "Diamond", "Diamond", "Masterpiece"]
     blurry = dict(base, sharpness=10, exposure=20, level=20, composition=20, technical=60, color=40)
@@ -169,3 +172,24 @@ def test_card_backs(tmp_path):
     s = collection.Store(); s.settings.card_back = "Yellow"
     collection.save(s, tmp_path / "g.json")
     assert collection.load(tmp_path / "g.json").settings.card_back == "Yellow"
+
+
+def test_bonus_parts_add_up():
+    """Every bonus point has a name, the parts add up to the bonus, and the score adds up from them."""
+    for kw in (dict(sx=.33, sy=.33), dict(sx=.5, sy=.5), dict(sx=.1, sy=.85)):
+        for gh in (True, False, None):
+            r = metrics.rate(scene(**kw), golden_hour=gh)
+            assert sum(p for p, _ in r.parts) == r.bonus <= 40
+            assert all(p > 0 and isinstance(n, str) for p, n in r.parts)
+            assert r.score == max(0, min(100, r.taken_well + r.bonus + int(r.points["penalty"])))
+
+
+def test_card_bonus_block():
+    """The card shows BONUS +N with its parts; the parts add up to N."""
+    import sys, os
+    sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+    from circle import bonus_block
+    col = bonus_block([(14, "rule of thirds"), (4, "layers of depth"), (4, "negative space")])
+    head = col.controls[0].content
+    assert head.value == "BONUS +22"
+    assert [c.content.value for c in col.controls[2:]] == ["+14 rule of thirds", "+4 layers of depth", "+4 negative space"]

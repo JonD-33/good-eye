@@ -56,6 +56,36 @@ def strip(content, k=1, alpha="D0", fade=40, pad=None):
                                                                              right=fade * k))
 
 
+def fade_strip(content, k=1, alpha="D2", pad=None):
+    """A black strip that fades out at both ends, for the BONUS list at the right of the card."""
+    return ft.Container(content, gradient=ft.LinearGradient(
+                            begin=ft.Alignment(-1, 0), end=ft.Alignment(1, 0),
+                            colors=["#00000000", f"#{alpha}000000", f"#{alpha}000000", "#00000000"],
+                            stops=[0.0, 0.1, 0.82, 1.0]),
+                        padding=pad if pad is not None else ft.Padding.only(left=10 * k, top=1 * k, bottom=1 * k,
+                                                                             right=20 * k))
+
+
+def bonus_block(parts, k=1, size=14.5):
+    """BONUS +N in darker green, a thin line exactly as wide as that text, and the parts under it in
+    lighter green. The parts always add up to N."""
+    total = sum(p for p, _ in parts)
+    # The line is an underline of BONUS +N, so it is always the width of that text and nothing else.
+    # The text itself is drawn as a shadow lifted a few points, which leaves a small gap above the line.
+    lift = 4 * k
+    head = ft.Text(f"BONUS +{total}", size=size * 1.35 * k, weight=ft.FontWeight.W_800,
+                   style=ft.TextStyle(color="#00000000", decoration=ft.TextDecoration.UNDERLINE,
+                                      decoration_color="#34C869", decoration_thickness=2.2,
+                                      shadow=ft.BoxShadow(color="#34C869", offset=ft.Offset(0, -lift),
+                                                          blur_radius=0)))
+    rows = [fade_strip(head, k, alpha="E0", pad=ft.Padding.only(left=10 * k, top=lift + 1 * k, bottom=2 * k,
+                                                                 right=22 * k))]
+    rows.append(ft.Container(height=3 * k))
+    rows += [fade_strip(ft.Text(f"+{p} {n}", size=size * k, weight=ft.FontWeight.BOLD, color="#B8FFD0",
+                                no_wrap=True), k) for p, n in parts[:6]]
+    return ft.Column(rows, spacing=1 * k, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START)
+
+
 def plate(content, k=1, pad=None):
     """Older name for strip()."""
     return strip(content, k, pad=pad)
@@ -130,7 +160,7 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
     tier = c.tier if st.rarities else ""
     inner_photo = ft.Container(
         image=ft.DecorationImage(src=preview_of(c.output), fit=ft.BoxFit.COVER),
-        height=width * 0.74 - 10 * k, on_click=on_photo)
+        height=width * 0.64, on_click=on_photo)       # a little shorter, to give the BONUS list room
     if big:
         inner_photo.content = ft.Container(ft.Text("Tap photo to open", color="white", size=12),
                                            bgcolor="#B30A0C14", padding=ft.Padding.symmetric(vertical=4, horizontal=10))
@@ -147,12 +177,11 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
                                                    alignment=ft.MainAxisAlignment.CENTER),
                                          bgcolor="#0A0916", border_radius=ring, alignment=ft.Alignment(0, 0)),
                             width=ring, height=ring, border_radius=ring, padding=6 * k)
-    score = ft.Row([score_ring,
-                    strip(ft.Text(f"+{c.after - c.before} from {c.before}", color="#5ADC8C", size=15 * k,
-                                  weight=ft.FontWeight.W_500), k, fade=34,
-                          pad=ft.Padding.only(left=10 * k, top=6 * k, bottom=6 * k, right=34 * k))],
-                   alignment=ft.MainAxisAlignment.START, spacing=6 * k,
-                   vertical_alignment=ft.CrossAxisAlignment.CENTER)          # the strip starts clear of the ring
+    parts = [tuple(x) for x in (getattr(c, "parts", None) or [])]
+    right = ft.Container(bonus_block(parts, k) if parts else None, expand=True,
+                         alignment=ft.Alignment(0, 0))             # centred between the ring and the card's right edge
+    score = ft.Row([score_ring, right], alignment=ft.MainAxisAlignment.START, spacing=0,
+                   vertical_alignment=ft.CrossAxisAlignment.CENTER)
     tip_on = st.shooting_tips and getattr(c, "tip", None)
     keep = 4 if big else (1 if tip_on else 2)
     line_pad = ft.Padding.only(left=20 * k, top=3 * k, bottom=3 * k, right=40 * k)
@@ -165,6 +194,9 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
                                            overflow=ft.TextOverflow.ELLIPSIS, expand=True)], spacing=4 * k), k,
                            pad=line_pad))
     extra = []
+    if big and c.after > c.before:                # how much Good Eye's polish added
+        extra.append(strip(ft.Text(f"Polish added +{c.after - c.before} (it was {c.before} before)", color="#C8F5DA",
+                                   size=13, weight=ft.FontWeight.W_600), 1))
     if big and getattr(c, "golden_hour", None):
         extra.append(ft.Container(ft.Text("Golden hour", color="#FFC440", size=13, weight=ft.FontWeight.W_600),
                                   bgcolor="#14100A", padding=ft.Padding.symmetric(vertical=4, horizontal=10)))

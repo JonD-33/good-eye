@@ -10,17 +10,47 @@ import math
 from dataclasses import dataclass, field
 import numpy as np
 
-# bonus points for a find (the total is capped in metrics.Rating)
-BONUS = {
-    "Leading lines": 3, "Symmetry": 3, "Natural frame": 3, "Negative space": 2, "Layers of depth": 2,
-    "Subject fills the frame": 3, "Blue hour light": 4, "Side light": 2, "Backlight": 2,
-    "Vibrant colour": 2, "Complementary colours": 2, "Colour pop": 3, "Sunset": 3, "Full moon": 4,
-    "Rainbow": 4, "More than one subject": 2,
-    "Smile": 3, "Looking at the camera": 2, "Whole group": 3,
+# Points for how you shot it. Every point on a card has a name, and the parts add up to the
+# "BONUS +N" total. Composition parts (with where the subject sits) are capped at 30; light, colour,
+# people and rare finds at 10. The names on the left are the finds from grade(); CARD_NAME is how a
+# part reads on a card.
+COMPOSITION_FINDS = {
+    "Leading lines": 6, "Symmetry": 5, "Natural frame": 4, "Layers of depth": 4,
+    "Negative space": 4, "Subject fills the frame": 4, "More than one subject": 2,
 }
+EXTRA_FINDS = {
+    "Golden hour light": 6, "Blue hour light": 5, "Sunset": 4, "Side light": 3, "Backlight": 3,
+    "Colour pop": 4, "Complementary colours": 3, "Vibrant colour": 2,
+    "Smile": 4, "Whole group": 4, "Looking at the camera": 3,
+    "Full moon": 5, "Rainbow": 5,
+}
+PLACEMENT = {"golden": ("golden spiral", 24), "thirds": ("rule of thirds", 22), "centre": ("balanced centre", 20)}
+COMPOSITION_CAP, EXTRA_CAP = 30, 10
+CARD_NAME = {
+    "Leading lines": "leading lines", "Symmetry": "symmetry", "Natural frame": "natural frame",
+    "Layers of depth": "layers of depth", "Negative space": "negative space",
+    "Subject fills the frame": "fills the frame", "More than one subject": "two subjects",
+    "Golden hour light": "golden hour", "Blue hour light": "blue hour", "Sunset": "sunset",
+    "Side light": "side light", "Backlight": "backlight", "Colour pop": "colour pop",
+    "Complementary colours": "matching colours", "Vibrant colour": "vibrant colour",
+    "Smile": "smile", "Whole group": "whole group", "Looking at the camera": "eyes on camera",
+    "Full moon": "full moon", "Rainbow": "rainbow",
+}
+BONUS = {**COMPOSITION_FINDS, **EXTRA_FINDS}       # every find and its points
+POINTS = BONUS                                      # older name, used for the chips on an open card
 
-# Points shown beside each find on a card (golden hour comes from the light bonus in metrics).
-POINTS = {**BONUS, "Golden hour light": 5}
+
+def capped(parts, cap):
+    """Keeps the biggest parts until the cap; the last one kept is cut so the total is exactly the cap."""
+    out, total = [], 0
+    for pts, name in sorted(parts, key=lambda t: -t[0]):
+        if total >= cap:
+            break
+        pts = min(pts, cap - total)
+        if pts > 0:
+            out.append((pts, name)); total += pts
+    return out
+
 
 TIPS = {
     "clipping": "Tap the bright part of the screen before you shoot, so the sky keeps its detail.",

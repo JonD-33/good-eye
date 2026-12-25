@@ -97,8 +97,9 @@ def composition(a: np.ndarray) -> dict:
     centre = math.hypot(x - .5, y - .5)
     best = min(thirds, golden, centre * 1.3)
     score = float(np.clip(100 - best * 260, 0, 100))
+    kind = "golden" if golden <= min(thirds, centre * 1.3) else ("thirds" if thirds <= centre * 1.3 else "centre")
     return {"point": (x, y), "on_thirds": thirds < 0.06, "on_golden_ratio": golden < 0.05,
-            "score": score}
+            "score": score, "kind": kind}
 
 
 @dataclass
@@ -117,34 +118,60 @@ class Rating:
     color: float | None = None
     finds: list = field(default_factory=list)      # things that earned bonus points
     problems: list = field(default_factory=list)   # what held it back, worst first
+    placement: str | None = None                   # golden, thirds or centre: the strong spot the subject is nearest
 
-    # The score is out of 100: 90 points for how well the photo is taken, plus up to 10 bonus points
-    # for something special (golden hour, a smile, leading lines...). A plain, well-taken photo tops out near 90.
-    WEIGHTS = {"composition": 30, "sharpness": 15, "exposure": 15, "level": 10, "technical": 15, "color": 5}
-    MAX_BONUS = 10
+    # The score is out of 100: up to 60 points for how well the photo is taken (sharp focus, exposure,
+    # clean detail, a level horizon, true colour), plus up to 40 for how you shot it. Those 40 are the
+    # card's "BONUS +N": every one has a name (rule of thirds, leading lines, golden hour...) and the
+    # parts always add up to N. Blinks and cut-off faces take points away.
+    WEIGHTS = {"sharpness": 15, "exposure": 15, "level": 10, "technical": 15, "color": 5}
+    MAX_BONUS = 40
     PENALTY = {"blink": 12, "face cut": 6, "face focus": 8}
 
     @property
-    def bonus(self) -> float:
-        from .grading import BONUS
-        found = sum(BONUS.get(f, 0) for f in self.finds) + self.light_bonus
-        return float(min(self.MAX_BONUS, found))
+    def parts(self) -> list:
+        """(points, name) for how you shot it, biggest first. They add up to `bonus`."""
+        from .grading import (COMPOSITION_FINDS, EXTRA_FINDS, PLACEMENT, COMPOSITION_CAP, EXTRA_CAP,
+                              CARD_NAME, capped)
+        frac = max(0.0, min(100.0, self.composition)) / 100
+        kind = self.placement or ("golden" if self.on_golden_ratio else "thirds" if self.on_thirds else "centre")
+        name, top = PLACEMENT[kind]
+        if frac >= 0.6:
+            place = (int(round(top * frac)), name)
+        else:                                      # not quite on a strong spot, but close
+            place = (int(round(20 * frac)), "near a strong spot")
+        comp = [place] + [(v, CARD_NAME[f]) for f, v in COMPOSITION_FINDS.items() if f in self.finds]
+        found = set(self.finds) | ({"Golden hour light"} if self.golden_hour else set())
+        extra = [(v, CARD_NAME[f]) for f, v in EXTRA_FINDS.items() if f in found]
+        out = capped([p for p in comp if p[0] > 0], COMPOSITION_CAP) + capped(extra, EXTRA_CAP)
+        return sorted(out, key=lambda t: -t[0])
+
+    @property
+    def bonus(self) -> int:
+        return int(sum(p for p, _ in self.parts))
 
     @property
     def points(self) -> dict:
         """Where the score comes from, part by part (adds up to the score before rounding)."""
         tech = 100.0 if self.technical is None else self.technical
         col = 70.0 if self.color is None else self.color
-        vals = {"composition": self.composition, "sharpness": self.sharpness, "exposure": self.exposure,
-                "level": self.level, "technical": tech, "color": col}
+        vals = {"sharpness": self.sharpness, "exposure": self.exposure, "level": self.level,
+                "technical": tech, "color": col}
         out = {k: self.WEIGHTS[k] * max(0.0, min(100.0, v)) / 100 for k, v in vals.items()}
-        out["bonus"] = self.bonus
+        out["bonus"] = float(self.bonus)
         out["penalty"] = -float(sum(v for k, v in self.PENALTY.items() if k in self.problems))
         return out
 
     @property
+    def taken_well(self) -> int:
+        """The 60 points for how well the photo is taken, rounded."""
+        p = self.points
+        return int(round(sum(v for k, v in p.items() if k not in ("bonus", "penalty"))))
+
+    @property
     def score(self) -> int:
-        return int(round(max(0.0, min(100.0, sum(self.points.values())))))
+        """Whole points: how well it's taken, plus every bonus part, less any penalty."""
+        return int(max(0, min(100, self.taken_well + self.bonus + int(self.points["penalty"]))))
 
 
 def rate(im: Image.Image, golden_hour: bool | None = None, sun_elevation: float | None = None,
@@ -155,8 +182,9 @@ def rate(im: Image.Image, golden_hour: bool | None = None, sun_elevation: float 
     r = Rating(sharpness=sharpness(a), exposure=exposure(a), level=level(a),
                composition=comp["score"], on_thirds=comp["on_thirds"],
                on_golden_ratio=comp["on_golden_ratio"], tilt=horizon_tilt(a), golden_hour=golden_hour)
+    r.placement = comp["kind"]
     if golden_hour:
-        r.light_bonus = 5.0
+        r.light_bonus = 6.0
         r.notes.append("Golden hour light")
     if wide:
         from .grading import grade

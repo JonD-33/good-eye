@@ -68,7 +68,8 @@ def add_cards(store: Store, new_cards) -> dict:
     """Adds polished cards. Returns what's new: unlocks earned and a first Masterpiece."""
     for c in new_cards:
         if c.skipped is None and c.output:
-            store.cards.append({"path": str(c.output), "tier": c.tier, "score": c.after})
+            store.cards.append({"path": str(c.output), "tier": c.tier, "score": c.after,
+                                "parts": [list(x) for x in getattr(c, "parts", [])]})
     n = counts(store)
     earned = []
     for name, tier, need in UNLOCKS:

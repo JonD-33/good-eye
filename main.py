@@ -496,18 +496,18 @@ async def main(page: ft.Page):
         except Exception:
             pass
 
-    async def share_card(path, tier, score, before=None):
+    async def share_card(path, tier, score, before=None, parts=None):
         from goodeye import cardimage
         icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
         data = await asyncio.to_thread(cardimage.render_jpeg, str(path), tier, score, before, icon,
-                                       back=store.settings.card_back)
+                                       back=store.settings.card_back, parts=parts)
         try:
             await sharer.share_files([ft.ShareFile.from_bytes(data, mime_type="image/jpeg", name="good-eye-card.jpg")],
                                      text=f"My {tier} card, score {score}, from Good Eye")
         except Exception:
             pass
 
-    def share_menu(path, tier, score, before=None):
+    def share_menu(path, tier, score, before=None, parts=None):
         def close():
             try:
                 page.pop_dialog()
@@ -527,7 +527,7 @@ async def main(page: ft.Page):
             row(ft.Icons.IMAGE, "Share the photo", "Just the polished photo",
                 lambda e: pick(share_photo, path)),
             row(ft.Icons.STYLE, "Share the card", "The photo as its card, with tier, stars and score",
-                lambda e: pick(share_card, path, tier, score, before)),
+                lambda e: pick(share_card, path, tier, score, before, parts)),
         ], spacing=10, tight=True), padding=20), bgcolor="#1A1C28", show_drag_handle=True))
 
     def card_menu(c, i=None, in_collection=False, after=None):
@@ -576,9 +576,10 @@ async def main(page: ft.Page):
             rows.append(ft.Text("Saved in your collection", color="#3CD282", size=14))
         path = c["path"] if in_collection else c.output
         before = None if in_collection else c.before
+        parts = c.get("parts") if in_collection else getattr(c, "parts", None)
 
         def do_share(e):
-            close(); share_menu(path, tier, score, before)
+            close(); share_menu(path, tier, score, before, parts)
         rows += [row(ft.Icons.SHARE, VIOLET, "Share", do_share),
                  row(ft.Icons.DOWNLOAD, CYAN, "Save to my phone", do_phone),
                  row(ft.Icons.CLOSE, "#F0465A", "Delete this card", do_delete, "#F0465A"),
@@ -774,8 +775,10 @@ async def main(page: ft.Page):
             ft.Text("Saved and shared photos are always plain photos, never cards.", color=SUB, size=12),
             ft.Text("How Good Eye works", color=TXT, size=18, weight=ft.FontWeight.W_600),
             ft.Text("Pick photos or take new ones with the camera at the top. Tap Take a look, and each photo "
-                    "is polished and scored out of 100: up to 90 for how well it's taken, plus up to 10 bonus "
-                    "points for something special, like golden hour or a smile.", color=SUB, size=13),
+                    "is polished and scored out of 100: up to 60 for how well it's taken (sharp focus, exposure, clean "
+                    "detail, a level horizon, true colour), plus up to 40 bonus points for how you shot it. "
+                    "The card's BONUS list names every one, like +18 rule of thirds or +6 golden hour, and they "
+                    "add up to the bonus.", color=SUB, size=13),
             ft.Text("The score sets the card's gem: Quartz under 60, Sapphire 60, Emerald 70, Ruby 80, "
                     "Diamond 90 and Masterpiece 97 and up. Your originals are never changed.", color=SUB, size=13),
             ft.Text("At the top, the trophy shows your best score and opens that photo, and the card count "

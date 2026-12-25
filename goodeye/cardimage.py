@@ -43,14 +43,15 @@ _plate = lambda im, box: _strip(im, box)
 
 
 def render(photo_path, tier: str, score: int, before: int | None = None, icon_path: str | None = None,
-           width: int = 1080, back: str | None = None) -> Image.Image:
+           width: int = 1080, back: str | None = None, parts=None) -> Image.Image:
     from . import cardbacks
     k = width / 540
     W = width
     ph = Image.open(photo_path); ph = ImageOps.exif_transpose(ph).convert("RGB")
     pw = int(W - 2 * 46 * k); phh = int(pw * min(1.25, ph.height / ph.width))
     ph = ImageOps.fit(ph, (pw, phh), Image.LANCZOS)
-    H = int(phh + 330 * k)
+    parts = [tuple(x) for x in (parts or [])][:6]
+    H = int(phh + max(330 * k, 250 * k + (52 + 6 + 34 * len(parts)) * k))
     im = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(im)
     # silver edge
@@ -78,17 +79,30 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
         _star(d, x + tw + 30 * k + s * 34 * k, y + 24 * k, 14 * k, (255, 255, 255))
     py = int(100 * k)
     im.paste(ph, (int(x), py))                          # the photo sits straight on the card
-    cy = py + phh + 86 * k; r = 58 * k; cx = x + r
-    gtxt = f"+{score - before} from {before}" if before is not None and score > before else ""
-    if gtxt:                                          # the gain strip starts clear of the ring, which sits on top
-        gw = d.textlength(gtxt, font=_f("b", int(24 * k)))
-        _strip(im, [cx + r + 10 * k, cy - 26 * k, cx + r + 30 * k + gw, cy + 26 * k], 208, int(60 * k))
+    r = 58 * k; cx = x + r
+    cy = py + phh + max(86 * k, 34 * k + (52 + 6 + 34 * len(parts)) * k / 2)
+    if parts:                                         # BONUS +N and its parts, centred right of the ring
+        total = sum(p for p, _ in parts)
+        hf, pf = _f("b", int(32 * k)), _f("b", int(25 * k))
+        head = f"BONUS +{total}"; hw = d.textlength(head, font=hf)
+        rows = [f"+{p} {n}" for p, n in parts]
+        bw = max([hw] + [d.textlength(t, font=pf) for t in rows])
+        hh, gap, lh = 52 * k, 6 * k, 34 * k
+        top = cy - (hh + gap + lh * len(rows)) / 2
+        x0 = ((cx + r) + (W - 16 * k)) / 2 - bw / 2
+        _strip(im, [x0 - 10 * k, top, x0 + hw + 6 * k, top + hh - 8 * k], 225, int(30 * k))
+        d = ImageDraw.Draw(im)
+        d.text((x0, top + (hh - 8 * k) / 2 - 3 * k), head, font=hf, fill=(52, 200, 105), anchor="lm")
+        d.line([(x0, top + hh - 4 * k), (x0 + hw, top + hh - 4 * k)], fill=(52, 200, 105), width=max(2, int(3 * k)))
+        for i, t in enumerate(rows):
+            y = top + hh + gap + i * lh
+            _strip(im, [x0 - 10 * k, y, x0 + d.textlength(t, font=pf) + 6 * k, y + lh - 3 * k], 205, int(30 * k))
+            d = ImageDraw.Draw(im)
+            d.text((x0, y + (lh - 3 * k) / 2), t, font=pf, fill=(184, 255, 208), anchor="lm")
     d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(10, 9, 22), outline=col if not elite else (225, 220, 255),
               width=int(9 * k))
     d.text((cx, cy - 22 * k), "SCORE", font=_f("b", int(17 * k)), fill=(224, 222, 240), anchor="mm")
     d.text((cx, cy + 14 * k), str(score), font=_f("b", int(46 * k)), fill=TXT, anchor="mm")
-    if gtxt:
-        d.text((cx + r + 22 * k, cy), gtxt, font=_f("b", int(24 * k)), fill=(90, 220, 140), anchor="lm")
     # Made with Good Eye
     my = H - 52 * k
     mark = "Made with Good Eye"
