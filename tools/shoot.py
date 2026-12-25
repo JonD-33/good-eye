@@ -9,8 +9,8 @@ os.makedirs(OUT, exist_ok=True)
 opts = webdriver.ChromeOptions()
 opts.add_argument("--headless=new")
 opts.add_argument("--no-sandbox")
-opts.add_experimental_option("mobileEmulation", {"deviceMetrics": {"width": 412, "height": 915, "pixelRatio": 2.625},
-                                                 "userAgent": "Mozilla/5.0 (Linux; Android 14) Mobile"})
+opts.add_argument("--window-size=412,915")              # phone size; desktop mode so accessibility can be switched on
+opts.add_argument("--force-device-scale-factor=2.625")
 d = webdriver.Chrome(options=opts)
 results = []
 FIND = """
@@ -26,6 +26,9 @@ return out;
 
 
 def semantics_on():
+    """Switches on Flutter's accessibility tree, which names every button and text, so the check can find them."""
+    if d.execute_script("return document.querySelectorAll('flt-semantics').length") > 0:
+        return
     d.execute_script("const p=document.querySelector('flt-semantics-placeholder'); if(p) p.click();")
     time.sleep(1)
 
@@ -40,7 +43,7 @@ def click_at(x, y):
     d.execute_script("""
       const el = document.elementFromPoint(arguments[0], arguments[1]);
       for (const t of ['pointerdown','pointerup']) el.dispatchEvent(new PointerEvent(t, {clientX:arguments[0],
-        clientY:arguments[1], bubbles:true, pointerType:'touch', isPrimary:true, pointerId:1, buttons: t=='pointerdown'?1:0}));
+        clientY:arguments[1], bubbles:true, pointerType:'mouse', isPrimary:true, pointerId:1, buttons: t=='pointerdown'?1:0}));
     """, x, y)
     time.sleep(1.5)
 
@@ -59,14 +62,6 @@ def shot(name, expect=None):
     time.sleep(1.5)
     path = os.path.join(OUT, name + ".png")
     d.save_screenshot(path)
-    try:                                   # a small copy in the log too, so the check can be read without artifacts
-        import base64, io
-        from PIL import Image
-        im = Image.open(path).convert("RGB"); im.thumbnail((540, 1200))
-        buf = io.BytesIO(); im.save(buf, "JPEG", quality=70)
-        print(f"@@SHOT {name} " + base64.b64encode(buf.getvalue()).decode() + " @@END", flush=True)
-    except Exception as ex:
-        print("shot copy failed", ex)
     if expect:
         ok = bool(find(expect))
         results.append(f"{name}: {'OK' if ok else 'MISSING'} '{expect}'")
@@ -79,7 +74,7 @@ def swipe(dx):
     d.execute_script("""
       const [x,y,dx] = arguments; const el = document.elementFromPoint(x,y);
       const ev = (t, cx) => el.dispatchEvent(new PointerEvent(t, {clientX:cx, clientY:y, bubbles:true,
-          pointerType:'touch', isPrimary:true, pointerId:2, buttons: t=='pointerup'?0:1}));
+          pointerType:'mouse', isPrimary:true, pointerId:2, buttons: t=='pointerup'?0:1}));
       ev('pointerdown', x); for (let i=1;i<=10;i++) ev('pointermove', x+dx*i/10); ev('pointerup', x+dx);
     """, x, y, dx)
     time.sleep(2)
