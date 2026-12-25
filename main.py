@@ -33,9 +33,19 @@ def big_button(text, on_click, sub=None):
                         alignment=ft.Alignment(0, 0))
 
 
-def photo_src(path):
-    """The polished photo, full size, for the full-screen view."""
-    return str(path)
+def photo_src(path, longest=2048):
+    """The polished photo for the full-screen view, as JPEG bytes (sharp on a phone screen, and they show the
+    same on a phone, on Windows and in a browser). The path itself if it can't be read."""
+    import io
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(str(path)) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            im.thumbnail((longest, longest))
+            buf = io.BytesIO(); im.save(buf, "JPEG", quality=90)
+            return buf.getvalue()
+    except Exception:
+        return str(path)
 
 
 def stars(n):
@@ -300,8 +310,9 @@ async def main(page: ft.Page):
         """The photo full screen. With framing guides it opens with them on; a tap hides them to show the plain
         photo, and another tap brings them back."""
         from goodeye import guides as gd
-        lined = gd.guided_copy(path, guides) if guides else None
-        img = ft.Image(src=lined or photo_src(path), fit=ft.BoxFit.CONTAIN, gapless_playback=True)
+        lined = photo_src(gd.guided_copy(path, guides)) if guides else None
+        plain = photo_src(path)
+        img = ft.Image(src=lined or plain, fit=ft.BoxFit.CONTAIN, gapless_playback=True)
         hint = ft.Text("Tap to hide the guide, hold to share" if lined else "Hold the photo to share it", color=SUB,
                        size=13)
         on = {"v": True}
@@ -310,7 +321,7 @@ async def main(page: ft.Page):
             if not lined:
                 return
             on["v"] = not on["v"]
-            img.src = lined if on["v"] else photo_src(path)
+            img.src = lined if on["v"] else plain
             hint.value = "Tap to hide the guide, hold to share" if on["v"] else "Tap to show the guide, hold to share"
             page.update()
         def photo_menu(e):
