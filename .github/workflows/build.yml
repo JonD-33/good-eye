@@ -39,6 +39,25 @@ jobs:
           echo "### Android app checksums (SHA-256)" >> "$GITHUB_STEP_SUMMARY"
           sha256sum *.apk | tee -a "$GITHUB_STEP_SUMMARY"
           ls -l *.apk | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Where the phone app's size goes
+        run: |
+          cd build/apk
+          python3 - good-eye.apk <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import sys, zipfile, collections
+          z = zipfile.ZipFile(sys.argv[1])
+          groups = collections.Counter(); packed = collections.Counter(); big = []
+          for i in z.infolist():
+              parts = i.filename.split("/")
+              key = "/".join(parts[:3]) if parts[0] in ("lib", "assets") else parts[0]
+              groups[key] += i.file_size; packed[key] += i.compress_size
+              big.append((i.file_size, i.compress_size, i.filename))
+          print("### Phone app size by part (MB in the app file, MB compressed)")
+          for k, v in groups.most_common(25):
+              print(f"- {k}: {v/1e6:.1f} MB, {packed[k]/1e6:.1f} MB compressed")
+          print("### Biggest files")
+          for f, c, n in sorted(big, reverse=True)[:30]:
+              print(f"- {n}: {f/1e6:.1f} MB, {c/1e6:.1f} MB compressed")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: good-eye-android
