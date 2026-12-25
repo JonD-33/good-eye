@@ -53,8 +53,22 @@ def click_at(x, y):
     time.sleep(1.5)
 
 
+def front_card_box():
+    """The front card of the circle, worked out from the heading above it and the line of text below it
+    (the cards are pictures, so they carry no text to find)."""
+    top = find("You have a Good Eye"); below = find("Swipe to turn")
+    if not top or not below:
+        return []
+    t = min(top, key=lambda r: r[2] * r[3]); b = min(below, key=lambda r: r[2] * r[3])
+    st_top = t[1] + t[3] + 6; st_bot = b[1] - 6 - 5 - 6
+    cw = (st_bot - st_top - 16) / 1.975; cy = st_top + cw * 1.165 + 8
+    return [[412 / 2 - cw / 2, cy - cw * 0.75, cw, cw * 1.5]]
+
+
 def tap(text, pick="first", exact=False):
     boxes = find(text, exact)
+    if not boxes and text == "SCORE":
+        boxes = front_card_box()
     if not boxes:
         results.append(f"could not find: {text}")
         return False
@@ -77,7 +91,7 @@ def shot(name, expect=None):
 
 
 def swipe(dx, mid=None):
-    boxes = find("SCORE")
+    boxes = find("SCORE") or front_card_box()
     small = [r for r in boxes if r[2] * r[3] < 0.4 * 412 * 870]
     b = max(small, key=lambda r: r[2] * r[3]) if small else [150, 300, 100, 100]
     x, y = b[0] + b[2] / 2, b[1] + b[3] / 2
