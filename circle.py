@@ -17,6 +17,15 @@ from PIL import Image
 PREVIEW_PX = 1440     # cards show a smaller copy, still sharp on a high definition screen, and light on memory
 
 
+def guided(c):
+    """The card's photo with its framing guides drawn on, or the plain photo when it earned none."""
+    from goodeye import guides
+    try:
+        return guides.guided_copy(c.output, getattr(c, "guides", None))
+    except Exception:
+        return str(c.output)
+
+
 def preview_of(path):
     """A small copy of a polished photo for its card (the full photo opens when you tap it)."""
     path = str(path)
@@ -192,7 +201,7 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
         except Exception:
             pass
     inner_photo = ft.Container(
-        image=ft.DecorationImage(src=preview_of(c.output), fit=ft.BoxFit.COVER),
+        image=ft.DecorationImage(src=preview_of(guided(c)), fit=ft.BoxFit.COVER),
         height=ph_h, on_click=on_photo)
     if big:
         inner_photo.content = ft.Container(ft.Text("Tap photo to open", color="white", size=12),
@@ -294,9 +303,10 @@ def ring_image(c, st, width=540):
     """One card of the circle as a picture, drawn like the shared card, with the bold brushed-silver frame.
     Pictures keep their size on every phone, which widget scaling doesn't."""
     from goodeye import cardimage
+    from goodeye import guides
     tier = c.tier if st.rarities else "Quartz"
     try:
-        return cardimage.render_jpeg(str(c.output), tier, c.after, c.before, None, width,
+        return cardimage.render_jpeg(guides.guided_copy(c.output, getattr(c, "guides", None)), tier, c.after, c.before, None, width,
                                      back=getattr(st, "card_back", None), parts=getattr(c, "parts", None),
                                      changes=list(getattr(c, "changes", None) or [])[:2], aspect=1.5)
     except Exception:                       # no photo to draw (it was deleted): a plain card back instead
@@ -618,7 +628,7 @@ class CardCircle:
     def open_card(self, i):
         c = self.cards[i]
         w = min(self.W, 520) - 24
-        big = silver_frame(card_face(c, self.st, self.tc, w * 0.944, on_photo=lambda e, p=c.output: self.open_photo(p),
+        big = silver_frame(card_face(c, self.st, self.tc, w * 0.944, on_photo=lambda e, c=c: self.open_photo(c.output, getattr(c, "guides", None)),
                                      big=True), w, None)
         view = ft.View(route="/card", bgcolor="#0B0C11", padding=12, controls=[
             ft.Row([ft.TextButton("‹ Back to the circle", on_click=lambda e: self.close_card())]),

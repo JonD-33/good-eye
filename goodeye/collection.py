@@ -75,7 +75,8 @@ def add_cards(store: Store, new_cards) -> dict:
             store.cards.append({"path": str(c.output), "tier": c.tier, "score": c.after,
                                 "parts": [list(x) for x in getattr(c, "parts", [])],
                                 "changes": [list(x) for x in (c.changes or [])][:3],
-                                "minus": [list(x) for x in getattr(c, "minus", [])]})
+                                "minus": [list(x) for x in getattr(c, "minus", [])],
+                                "guides": list(getattr(c, "guides", None) or [])})
     n = counts(store)
     earned = []
     for name, tier, need in UNLOCKS:

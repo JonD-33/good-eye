@@ -17,6 +17,7 @@ import numpy as np
 COMPOSITION_FINDS = {
     "Leading lines": 6, "Symmetry": 5, "Natural frame": 4, "Layers of depth": 4,
     "Negative space": 4, "Subject fills the frame": 4, "More than one subject": 2,
+    "Diagonal lines": 4, "Level horizon": 3,
 }
 EXTRA_FINDS = {
     "Golden hour light": 6, "Blue hour light": 5, "Sunset": 4, "Side light": 3, "Backlight": 3,
@@ -31,6 +32,7 @@ CARD_NAME = {
     "Leading lines": "leading lines", "Symmetry": "symmetry", "Natural frame": "natural frame",
     "Layers of depth": "layers of depth", "Negative space": "negative space",
     "Subject fills the frame": "fills the frame", "More than one subject": "two subjects",
+    "Diagonal lines": "diagonal lines", "Level horizon": "level horizon",
     "Golden hour light": "golden hour", "Blue hour light": "blue hour", "Sunset": "sunset",
     "Side light": "side light", "Backlight": "backlight", "Color pop": "color pop",
     "Complementary colors": "matching colors", "Vibrant color": "vibrant color",
@@ -207,9 +209,10 @@ def _blobs(mask, cells=24):
 
 
 # ---------- composition ----------
-def leading_lines(a, point=None):
+def leading_lines(a, point=None, out=None):
     """Lines that run toward one spot in the frame (a road, rails, a fence). Each slanted edge
-    votes for every place its line passes through; a strong shared spot means leading lines."""
+    votes for every place its line passes through; a strong shared spot means leading lines.
+    With out (a dict), also says where to draw them: the shared spot and the lines running into it."""
     g = _blur(_gray(a), 1)
     gy, gx = np.gradient(g)
     mag = np.hypot(gx, gy)
@@ -234,7 +237,62 @@ def leading_lines(a, point=None):
         hit = np.zeros((cells, cells), bool); hit[cy, cx] = True
         votes += hit
     best = votes.max() / len(idx)
+    if out is not None:
+        cy, cx = np.unravel_index(int(votes.argmax()), votes.shape)
+        vx, vy = (cx + 0.5) / cells * w, (cy + 0.5) / cells * h
+        px, py, ux, uy = xs[idx], ys[idx], tx[idx], ty[idx]
+        off = np.abs((vx - px) * uy - (vy - py) * ux)            # how far each edge's line passes from the spot
+        far = np.hypot(px - vx, py - vy) > 0.15 * max(w, h)
+        ok = (off < 0.06 * max(w, h)) & far
+        rays = []
+        if ok.sum() >= 10:
+            ang = np.degrees(np.arctan2(py[ok] - vy, px[ok] - vx)) % 360
+            hist = np.bincount((ang // 15).astype(int), minlength=24).astype(float)
+            first = float(hist.max())
+            for _ in range(4):
+                b = int(hist.argmax())
+                if hist[b] < max(4.0, 0.3 * first):              # only the clear lines, not every stray edge
+                    break
+                sel = (ang // 15).astype(int) == b
+                th = math.radians(float(np.median(ang[sel])))
+                rays.append(_to_edge(vx / w, vy / h, math.cos(th) / w, math.sin(th) / h))
+                for k in (b - 1, b, b + 1):
+                    hist[k % 24] = 0
+        out.update(vp=(float(vx / w), float(vy / h)), rays=rays)
     return float(best)
+
+
+def _to_edge(x, y, dx, dy):
+    """Where a line from (x, y) going (dx, dy) leaves the 0 to 1 frame."""
+    n = math.hypot(dx, dy) or 1.0
+    dx, dy = dx / n, dy / n
+    ts = []
+    for t in ((0 - x) / dx if dx else None, (1 - x) / dx if dx else None,
+              (0 - y) / dy if dy else None, (1 - y) / dy if dy else None):
+        if t is not None and t > 0:
+            ts.append(t)
+    t = min(ts) if ts else 0.0
+    return (float(min(1, max(0, x + dx * t))), float(min(1, max(0, y + dy * t))))
+
+
+def diagonal_lines(a):
+    """'/' or '\\' when the strong lines of the photo mostly run corner to corner one way, else None."""
+    g = _blur(_gray(a), 1)
+    gy, gx = np.gradient(g)
+    mag = np.hypot(gx, gy)
+    strong = mag > max(12.0, np.percentile(mag, 90))
+    if strong.mean() < 0.03:
+        return None
+    tx, ty = -gy[strong], gx[strong]
+    ang = np.degrees(np.arctan2(-ty, tx)) % 180          # 45 runs up to the right, 135 down to the right
+    wt = mag[strong]
+    up = float(wt[(ang > 28) & (ang < 62)].sum()); down = float(wt[(ang > 118) & (ang < 152)].sum())
+    tot = float(wt.sum()) + 1e-6
+    if up / tot > 0.42 and up > 2.5 * down:
+        return "/"
+    if down / tot > 0.42 and down > 2.5 * up:
+        return "\\"
+    return None
 
 
 def symmetry(a):
@@ -247,6 +305,29 @@ def symmetry(a):
     if small.std() < 12:
         return 0.0
     return float((s0 * s1).sum() / (np.sqrt((s0 ** 2).sum() * (s1 ** 2).sum()) + 1e-6))
+
+
+def frame_box(a):
+    """The opening inside a darker natural frame (a doorway, a window, an arch), 0 to 1 of the photo:
+    each darker side ends where the brightness climbs halfway to the middle's."""
+    g = _gray(a) / 255
+    h, w = g.shape
+    bh, bw = int(h * .14), int(w * .14)
+    c = g[bh:h - bh, bw:w - bw].mean()
+    cols, rows = g.mean(0), g.mean(1)
+    def edge(profile, side_mean, forward):
+        if c - side_mean <= 0.16:
+            return 0.0 if forward else 1.0
+        half = (c + side_mean) / 2
+        n = len(profile)
+        rng = range(n // 2) if forward else range(n - 1, n // 2, -1)
+        for i in rng:
+            if profile[i] >= half:
+                return i / n if forward else (i + 1) / n
+        return 0.0 if forward else 1.0
+    x0 = edge(cols, g[:, :bw].mean(), True); x1 = edge(cols, g[:, w - bw:].mean(), False)
+    y0 = edge(rows, g[:bh].mean(), True); y1 = edge(rows, g[h - bh:].mean(), False)
+    return (float(x0), float(y0), float(x1), float(y1))
 
 
 def natural_frame(a):
@@ -422,7 +503,7 @@ def sky_quality(a):
     bluish = (h > 0.5) & (h < 0.75)
     blue = bluish & (s > 0.2) & (v > 0.3)
     pale = bluish & (s <= 0.2) & (v > 0.6)
-    cloud = (s < 0.25) & (v > 0.55)                                # white and soft-edged clouds
+    cloud = (s < 0.25) & (v > 0.55) & ((s < 0.08) | ((h > 0.45) & (h < 0.8)))   # white or bluish, never beige
     dusk = ((h < 0.12) | (h > 0.72)) & (s > 0.2) & (v > 0.3)     # pink, orange and purple skies
     dark_cloud = (s < 0.3) & (v <= 0.55) & (v > 0.12)
     sky = blue | pale | cloud | dusk | dark_cloud
@@ -440,6 +521,8 @@ def sky_quality(a):
     if float((g - soft)[m].std()) > 5.0:                          # fine texture: a wall, floor or carpet
         return 0.0, False
     frac = lambda x: float((x & m).sum()) / max(float(m.sum()), 1.0)
+    if frac(blue | dusk | dark_cloud) < 0.25:                       # all white or grey: overcast, or a white wall
+        return 0.0, False
     sat = float(s[m].mean())
     colour = float(np.clip((sat - 0.2) / 0.3, 0, 1))
     q = max(top // 5, 1)
@@ -542,13 +625,23 @@ def grade(a: np.ndarray, point, golden: bool | None = None, sun_elev: float | No
     elif m > 120:
         gr.problems.append("garish")
     finds = []
-    ll = leading_lines(a, point)
-    if ll > 0.33:
+    geo = {}                               # where to draw each framing guide (see guides.py)
+    ll = leading_lines(a, point, geo)
+    if ll > 0.33 and geo.get("rays"):
         finds.append("Leading lines")
+        gr.details["guides"] = [dict(name="leading lines", vp=geo["vp"], rays=geo["rays"])]
+    else:
+        gr.details["guides"] = []
     if symmetry(a) > 0.82:
         finds.append("Symmetry")
+        gr.details["guides"].append(dict(name="symmetry", x=0.5))
     if natural_frame(a) >= 3:
         finds.append("Natural frame")
+        gr.details["guides"].append(dict(name="natural frame", box=frame_box(a)))
+    way = None if "Leading lines" in finds else diagonal_lines(a)
+    if way:
+        finds.append("Diagonal lines")
+        gr.details["guides"].append(dict(name="diagonal lines", ways=[way]))
     calm, busy = negative_space(a, sal)
     if calm > 0.55 and busy > 0.01 and fill < 0.35:
         finds.append("Negative space")

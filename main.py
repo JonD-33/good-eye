@@ -294,10 +294,26 @@ async def main(page: ft.Page):
                         horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=16)
 
     # ---------- reveal: the card circle ----------
-    def open_photo(path):
+    def open_photo(path, guides=None):
+        """The photo full screen. With framing guides it opens with them on; a tap hides them to show the plain
+        photo, and another tap brings them back."""
+        from goodeye import guides as gd
+        lined = gd.guided_copy(path, guides) if guides else None
+        img = ft.Image(src=lined or photo_src(path), fit=ft.BoxFit.CONTAIN, gapless_playback=True)
+        hint = ft.Text("Tap the photo to hide the guide" if lined else "", color=SUB, size=13)
+        on = {"v": True}
+
+        def flip(e):
+            if not lined:
+                return
+            on["v"] = not on["v"]
+            img.src = lined if on["v"] else photo_src(path)
+            hint.value = "Tap the photo to hide the guide" if on["v"] else "Tap the photo to show the guide"
+            page.update()
         page.views.append(ft.View(route="/photo", bgcolor="black", controls=[
-            ft.Row([ft.TextButton("‹ Back to card", on_click=lambda e: close_photo())]),
-            ft.InteractiveViewer(ft.Image(src=photo_src(path), fit=ft.BoxFit.CONTAIN), expand=True, max_scale=6)]))
+            ft.Row([ft.TextButton("‹ Back to card", on_click=lambda e: close_photo()), hint],
+                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+            ft.InteractiveViewer(ft.GestureDetector(content=img, on_tap=flip), expand=True, max_scale=6)]))
         page.update()
 
     def close_photo():
@@ -731,7 +747,7 @@ async def main(page: ft.Page):
                         alignment=ft.MainAxisAlignment.CENTER)]
         if best is not None:
             face = card_face(best, store.settings, TIER_COLOR, w * 0.944,
-                             on_photo=lambda e, p=best.output: open_photo(p))
+                             on_photo=lambda e, b=best: open_photo(b.output, getattr(b, "guides", None)))
             frame = silver_frame(face, w, w * 1.5)
             parts.append(ft.Container(glinting(frame), margin=ft.Margin.only(top=10, bottom=10),
                                       shadow=ft.BoxShadow(blur_radius=60, spread_radius=6, color="#668C5CFF")))
@@ -767,7 +783,9 @@ async def main(page: ft.Page):
                                  ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=8) for _ in range(rarity.STARS[t])],
                                         spacing=0)], spacing=3, tight=True), alpha="FF",
                          pad=ft.Padding.only(left=4, top=1, bottom=1, right=18))
-            photo = ft.Container(image=ft.DecorationImage(src=preview_of(c["path"]), fit=ft.BoxFit.CONTAIN),
+            from goodeye import guides as gd
+            photo = ft.Container(image=ft.DecorationImage(src=preview_of(gd.guided_copy(c["path"], c.get("guides"))),
+                                                          fit=ft.BoxFit.CONTAIN),
                                  expand=True)            # the whole photo, never cropped
             face = ft.Container(ft.Column([head, photo,
                                            strip(ft.Text(str(c["score"]), color=TXT, size=14, weight=ft.FontWeight.BOLD),
@@ -775,7 +793,7 @@ async def main(page: ft.Page):
                                           spacing=4), padding=6, expand=True, **card_bg(store.settings.card_back))
             box = silver_frame(face, None, None, edge=4)
             box.expand = True
-            box.on_click = lambda e, p=c["path"]: open_photo(p)
+            box.on_click = lambda e, c=c: open_photo(c["path"], c.get("guides"))
             box.on_long_press = lambda e, c=c: card_menu(c, in_collection=True, after=lambda w: show(collection_view()))
             return box
 
@@ -877,7 +895,7 @@ async def main(page: ft.Page):
     def open_best():
         best = max(store.cards, key=lambda c: c.get("score", 0), default=None)
         if best:
-            open_photo(best["path"])
+            open_photo(best["path"], best.get("guides"))
 
     def go_tab(i):
         def go():

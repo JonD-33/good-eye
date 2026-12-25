@@ -243,6 +243,23 @@ def test_the_sky_bonus_is_named_by_the_photos_own_time():
     assert "sunset" in [n for _, n in r.parts]
 
 
+def test_guides_show_only_for_bonuses_the_photo_earned(tmp_path):
+    from PIL import Image
+    from goodeye import guides
+    geo = [dict(name="golden spiral", eye=(0.618, 0.382)), dict(name="rule of thirds", dot=(1 / 3, 2 / 3)),
+           dict(name="symmetry", x=0.5), dict(name="diagonal lines", ways=["/"]),
+           dict(name="level horizon", y0=0.6, y1=0.6), dict(name="natural frame", box=(0.2, 0.1, 0.8, 1.0)),
+           dict(name="leading lines", vp=(0.5, 0.4), rays=[(0.0, 1.0), (1.0, 1.0)])]
+    assert [g["name"] for g in guides.earned(geo, [(18, "rule of thirds"), (5, "symmetry")])] == \
+        ["rule of thirds", "symmetry"]
+    im = Image.new("RGB", (400, 300), (40, 60, 90))
+    out = guides.draw(im, geo)
+    assert out.size == im.size and out.tobytes() != im.tobytes()
+    p = tmp_path / "p.jpg"; im.save(p)
+    assert guides.guided_copy(p, []) == str(p)
+    assert guides.guided_copy(p, geo[:1]) != str(p)
+
+
 def test_the_face_model_is_the_file_we_checked():
     import hashlib
     from goodeye import faces

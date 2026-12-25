@@ -43,7 +43,8 @@ class Card:
     kept: bool = False                # saved into the collection (new cards wait until they're kept)
     deleted: bool = False             # its polished copy was deleted
     parts: list = field(default_factory=list)   # (points, name) for how it was shot; they add up to the bonus
-    minus: list = field(default_factory=list)   # (points, name) taken off: eyes closed, little to look at...
+    minus: list = field(default_factory=list)   # kept for old data; Good Eye never takes points off
+    guides: list = field(default_factory=list)  # the framing guides drawn on the card (see guides.py)
 
 
 def tips_for(r: metrics.Rating, tilt: float | None = None) -> list[str]:
@@ -128,7 +129,7 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
                     tip=(tips_for(after, before.tilt) or [None])[0], tips=tips_for(after, before.tilt),
                     finds=list(after.notes),
                     burst_size=size, best_of_burst=best, parts=[tuple(x) for x in shown.parts],
-                    minus=[tuple(x) for x in shown.minus])
+                    minus=[tuple(x) for x in shown.minus], guides=shown.guides)
         cards.append(card)
         if progress:
             progress(i + 1, len(paths), card)

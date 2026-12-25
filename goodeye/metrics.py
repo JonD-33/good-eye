@@ -36,8 +36,9 @@ def exposure(a: np.ndarray) -> float:
     return float(np.clip(s, 0, 100))
 
 
-def horizon_tilt(a: np.ndarray) -> float:
-    """Tilt in degrees of the horizon line (positive = rotated counter-clockwise, 0 if none).
+def horizon_fit(a: np.ndarray):
+    """The horizon line as (tilt in degrees, y at the left edge, y at the right edge, how strong), with y in
+    0 to 1 of the height, or None when there's no clear line. Tilt is positive when rotated counter-clockwise.
 
     Finds the strongest top-to-bottom change in each column, then fits a straight line
     through those points and keeps it only when they line up well.
@@ -52,19 +53,31 @@ def horizon_tilt(a: np.ndarray) -> float:
     xs = np.arange(len(rows), dtype=np.float32)
     keep = strength >= np.percentile(strength, 40) * 0.9
     if keep.sum() < len(rows) * 0.3 or strength.max() < 8:
-        return 0.0
+        return None
     x, y = xs[keep], rows[keep]
     for _ in range(3):  # refit without outliers (a sun, a tree) so the long line wins
         slope, icpt = np.polyfit(x, y, 1)
         resid = np.abs(y - (slope * x + icpt))
         good = resid <= max(2.0, float(np.percentile(resid, 60)))
         if good.sum() < len(rows) * 0.3:
-            return 0.0
+            return None
         x, y = x[good], y[good]
     if np.median(resid) > 3 or len(x) < len(rows) * 0.3:
-        return 0.0
+        return None
     tilt = -float(np.degrees(np.arctan(slope)))
-    return tilt if abs(tilt) <= 15 else 0.0
+    if abs(tilt) > 15:
+        return None
+    H = a.shape[0]; Wd = a.shape[1]
+    yl = (icpt + slope * (0 - m) + m + 1) / H
+    yr = (icpt + slope * (Wd - m) + m + 1) / H
+    span = float(len(x)) / len(rows)
+    return tilt, float(yl), float(yr), float(np.median(strength[keep])) * span
+
+
+def horizon_tilt(a: np.ndarray) -> float:
+    """Tilt in degrees of the horizon line (positive = rotated counter-clockwise, 0 if none)."""
+    f = horizon_fit(a)
+    return f[0] if f else 0.0
 
 
 def level(a: np.ndarray) -> float:
@@ -135,6 +148,13 @@ class Rating:
     subject: float = 1.0                           # 0 to 1, how much there is to compose with (subject_strength)
     sky: float = 0.0                               # 0 to 1, how good the sky is in a mostly-sky photo
     taken_hour: int | None = None                  # the hour the photo says it was taken, if it says
+    guide_geo: list = field(default_factory=list)  # where each framing guide would go (see guides.py)
+
+    @property
+    def guides(self) -> list:
+        """The framing guides to draw on the card: one for each framing bonus this photo earned."""
+        from . import guides
+        return guides.earned(self.guide_geo, self.parts)
 
     # The score is out of 100: up to 60 points for how well the photo is taken (sharp focus, exposure,
     # clean detail, a level horizon, true colour), plus up to 40 for how you shot it. Those 40 are the
@@ -235,6 +255,19 @@ def rate(im: Image.Image, golden_hour: bool | None = None, sun_elevation: float 
         r.technical, r.color, r.finds, r.problems = g.technical, g.color, g.finds, g.problems
         r.dull = g.dull
         r.sky = g.sky
+        x, y = comp["point"]
+        ex = PHI if abs(x - PHI) < abs(x - (1 - PHI)) else 1 - PHI      # the golden point nearest the subject
+        ey = PHI if abs(y - PHI) < abs(y - (1 - PHI)) else 1 - PHI
+        tx = 2 / 3 if abs(x - 2 / 3) < abs(x - 1 / 3) else 1 / 3
+        ty = 2 / 3 if abs(y - 2 / 3) < abs(y - 1 / 3) else 1 / 3
+        r.guide_geo = [dict(name="golden spiral", eye=(ex, ey)), dict(name="rule of thirds", dot=(tx, ty)),
+                       dict(name="balanced center")]
+        r.guide_geo += list(g.details.get("guides", []))
+        hz = horizon_fit(a)
+        if hz and abs(hz[0]) <= 0.5 and hz[3] >= 14 and 0.15 < (hz[1] + hz[2]) / 2 < 0.85 \
+                and "Natural frame" not in r.finds:      # a frame's straight top edge isn't a horizon
+            r.finds = list(r.finds) + ["Level horizon"]     # a clear, straight horizon across the photo
+            r.guide_geo.append(dict(name="level horizon", y0=hz[1], y1=hz[2]))
         if r.on_golden_ratio:
             r.notes.append("Subject on the golden ratio")
         elif r.on_thirds:
