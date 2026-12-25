@@ -133,11 +133,13 @@ class Rating:
     placement: str | None = None                   # golden, thirds or centre: the strong spot the subject is nearest
     dull: str | None = None                        # screen, clutter or plain: framing earns half, never points off
     subject: float = 1.0                           # 0 to 1, how much there is to compose with (subject_strength)
+    sky: float = 0.0                               # 0 to 1, how good the sky is in a mostly-sky photo
+    taken_hour: int | None = None                  # the hour the photo says it was taken, if it says
 
     # The score is out of 100: up to 60 points for how well the photo is taken (sharp focus, exposure,
     # clean detail, a level horizon, true colour), plus up to 40 for how you shot it. Those 40 are the
     # card's "BONUS +N": every one has a name (rule of thirds, leading lines, golden hour...) and the
-    # parts always add up to N. Blinks and cut-off faces take points away.
+    # parts always add up to N. Nothing ever takes points away.
     WEIGHTS = {"sharpness": 15, "exposure": 15, "level": 10, "technical": 15, "color": 5}
     MAX_BONUS = 40
     PENALTY = {"blink": 12, "face cut": 6, "face focus": 8}
@@ -163,8 +165,19 @@ class Rating:
         found = set(self.finds) | ({"Golden hour light"} if self.golden_hour else set())
         if self.subject < 0.5:                     # little or nothing to look at: not scenery, a sunset or a backlit subject
             found -= {"Scenery", "Sunset", "Rainbow", "Full moon", "Backlight", "Side light"}
-        extra = [(v, CARD_NAME[f]) for f, v in EXTRA_FINDS.items() if f in found and f not in ("People", "Scenery")]
-        subject = [(v, CARD_NAME[f]) for f, v in EXTRA_FINDS.items() if f in found and f in ("People", "Scenery")]
+        def name(f):
+            if f == "Sunset":                      # the photo's own time tells sunrise from sunset; none: golden hour
+                h = self.taken_hour
+                return "golden hour" if h is None else ("sunrise" if h < 12 else "sunset")
+            return CARD_NAME[f]
+
+        def value(f, v):
+            return max(3, int(round(v * self.sky))) if f == "Beautiful sky" else v
+        what = ("People", "Scenery")
+        if self.taken_hour is None and "Sunset" in found:
+            found.discard("Golden hour light")     # one golden hour line, not two
+        extra = [(value(f, v), name(f)) for f, v in EXTRA_FINDS.items() if f in found and f not in what]
+        subject = [(value(f, v), name(f)) for f, v in EXTRA_FINDS.items() if f in found and f in what]
         out = capped([p for p in comp if p[0] > 0], COMPOSITION_CAP) + capped(extra, EXTRA_CAP) + \
             capped(subject, 8)                     # people or scenery: what the photo is of
         return sorted(out, key=lambda t: -t[0])
@@ -221,6 +234,7 @@ def rate(im: Image.Image, golden_hour: bool | None = None, sun_elevation: float 
         g = grade(a, comp["point"], golden=golden_hour, sun_elev=sun_elevation, sharp=r.sharpness, people=people)
         r.technical, r.color, r.finds, r.problems = g.technical, g.color, g.finds, g.problems
         r.dull = g.dull
+        r.sky = g.sky
         if r.on_golden_ratio:
             r.notes.append("Subject on the golden ratio")
         elif r.on_thirds:

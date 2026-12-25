@@ -108,6 +108,8 @@ def run(paths: Iterable[str | Path], opts: Options | None = None,
         out_im = filters.apply(res.image, opts.filter_name, opts.filter_strength)
         small_after = res.image.copy(); small_after.thumbnail((1024, 1024))
         after = metrics.rate(small_after, gh, elev, people=people[i])  # filters change the look, not the score
+        if info.taken is not None:            # the photo's own time, for telling sunrise from sunset
+            before.taken_hour = after.taken_hour = info.taken.hour
         t = rarity.tier_for(max(after.score, before.score))    # the tier always matches the score shown
         out_dir = opts.out_dir or (p.parent / "Polished")
         out_dir.mkdir(parents=True, exist_ok=True)

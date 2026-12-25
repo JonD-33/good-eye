@@ -198,3 +198,46 @@ def test_card_bonus_block():
     assert [(r[0].content.value, r[1].value) for r in rows] == \
         [("+14", "Rule of thirds"), ("+4", "Layers of depth"), ("+4", "Negative space")]
     assert len({r[0].width for r in rows}) == 1          # one number column, so the words all start in line
+
+
+def _sky(kind):
+    import numpy as np
+    from PIL import Image
+    rng = np.random.default_rng(1)
+    H, W = 384, 512
+    yy, xx = np.mgrid[0:H, 0:W]
+    if kind == "clouds":
+        base = np.stack([70 + 60 * yy / H, 130 + 60 * yy / H, 220 + 20 * yy / H], -1)
+        n = np.array(Image.fromarray((rng.random((12, 16)) * 255).astype("uint8")).resize((W, H), Image.BICUBIC)) / 255
+        c = np.clip((n - 0.55) * 3, 0, 1)[..., None]
+        a = base * (1 - c) + np.array([245, 245, 250]) * c
+    elif kind == "dusk":
+        t = yy / H
+        a = np.stack([60 + 170 * t, 40 + 90 * t, 120 + 60 * (1 - t)], -1)
+    elif kind == "grey":
+        a = np.full((H, W, 3), 175.0) + rng.normal(0, 1, (H, W, 1))
+    else:
+        a = np.stack([205 + 10 * yy / H, 220 + 8 * yy / H, 235 + 5 * yy / H], -1)
+    return Image.fromarray(np.clip(a, 0, 255).astype("uint8"))
+
+
+def test_a_good_sky_earns_points_and_a_dull_one_does_not():
+    from goodeye import metrics
+    names = lambda im: [n for _, n in metrics.rate(im).parts]
+    assert "beautiful sky" in names(_sky("clouds"))
+    assert "beautiful sky" in names(_sky("dusk"))
+    assert "beautiful sky" not in names(_sky("grey"))
+    assert "beautiful sky" not in names(_sky("pale"))
+
+
+def test_the_sky_bonus_is_named_by_the_photos_own_time():
+    from goodeye import metrics
+    r = metrics.Rating(sharpness=80, exposure=80, level=100, composition=60, on_thirds=False,
+                       on_golden_ratio=False, tilt=0, golden_hour=None)
+    r.finds = ["Sunset"]
+    r.taken_hour = None
+    assert "golden hour" in [n for _, n in r.parts]
+    r.taken_hour = 7
+    assert "sunrise" in [n for _, n in r.parts]
+    r.taken_hour = 18
+    assert "sunset" in [n for _, n in r.parts]

@@ -22,7 +22,7 @@ EXTRA_FINDS = {
     "Golden hour light": 6, "Blue hour light": 5, "Sunset": 4, "Side light": 3, "Backlight": 3,
     "Color pop": 4, "Complementary colors": 3, "Vibrant color": 2,
     "Smile": 4, "Whole group": 4, "Looking at the camera": 3,
-    "People": 8, "Scenery": 7,
+    "People": 8, "Scenery": 7, "Beautiful sky": 8, "Dramatic clouds": 4,
     "Full moon": 5, "Rainbow": 5,
 }
 PLACEMENT = {"golden": ("golden spiral", 24), "thirds": ("rule of thirds", 22), "centre": ("balanced center", 20)}
@@ -35,7 +35,7 @@ CARD_NAME = {
     "Side light": "side light", "Backlight": "backlight", "Color pop": "color pop",
     "Complementary colors": "matching colors", "Vibrant color": "vibrant color",
     "Smile": "smile", "Whole group": "whole group", "Looking at the camera": "eyes on camera",
-    "People": "people", "Scenery": "scenery",
+    "People": "people", "Scenery": "scenery", "Beautiful sky": "beautiful sky", "Dramatic clouds": "dramatic clouds",
     "Full moon": "full moon", "Rainbow": "rainbow",
 }
 BONUS = {**COMPOSITION_FINDS, **EXTRA_FINDS}       # every find and its points
@@ -131,7 +131,8 @@ class Grade:
     finds: list = field(default_factory=list)       # names from BONUS that this photo earned
     problems: list = field(default_factory=list)    # keys from TIPS, worst first
     details: dict = field(default_factory=dict)
-    dull: str | None = None               # screen, clutter or plain: a low-interest photo (points off)
+    dull: str | None = None               # screen, clutter or plain: a low-interest photo (earns fewer points)
+    sky: float = 0.0                      # 0 to 1: how much a mostly-sky photo's sky is worth looking at
 
 
 # ---------- helpers ----------
@@ -410,6 +411,55 @@ def sunset(a, golden):
     return smooth and sky_bright
 
 
+def sky_quality(a):
+    """(quality, dramatic) for a photo that is mostly sky, read from the sky part at the top.
+    quality is 0 to 1: how much the sky itself is worth looking at. White clouds against blue, rich colour
+    with a gradient across it, or storm clouds and sun breaking through score high; a dull grey, pale or
+    empty sky scores little. dramatic is True for strong, contrasty clouds. (0, False) when under half
+    the photo is smooth sky (a wall, floor or carpet has fine texture that a sky doesn't)."""
+    h, s, v = _hsv(a)
+    n = a.shape[0]
+    bluish = (h > 0.5) & (h < 0.75)
+    blue = bluish & (s > 0.2) & (v > 0.3)
+    pale = bluish & (s <= 0.2) & (v > 0.6)
+    cloud = (s < 0.25) & (v > 0.55)                                # white and soft-edged clouds
+    dusk = ((h < 0.12) | (h > 0.72)) & (s > 0.2) & (v > 0.3)     # pink, orange and purple skies
+    dark_cloud = (s < 0.3) & (v <= 0.55) & (v > 0.12)
+    sky = blue | pale | cloud | dusk | dark_cloud
+    rows = (sky.mean(1) >= 0.85).astype(float)
+    run = np.cumsum(rows) / np.arange(1, n + 1)
+    ok = np.nonzero(run >= 0.9)[0]
+    top = int(ok[-1]) + 1 if len(ok) else 0                       # how far down the sky reaches
+    if top < n // 2:
+        return 0.0, False
+    m = np.zeros_like(sky); m[:top] = sky[:top]
+    g = _gray(a)
+    from PIL import Image, ImageFilter
+    soft = np.asarray(Image.fromarray(np.clip(g, 0, 255).astype("uint8")).filter(ImageFilter.GaussianBlur(3)),
+                      dtype=np.float32)
+    if float((g - soft)[m].std()) > 5.0:                          # fine texture: a wall, floor or carpet
+        return 0.0, False
+    frac = lambda x: float((x & m).sum()) / max(float(m.sum()), 1.0)
+    sat = float(s[m].mean())
+    colour = float(np.clip((sat - 0.2) / 0.3, 0, 1))
+    q = max(top // 5, 1)
+    t, b = m[:q], m[top - q:top]
+    dv = abs(float(v[:q][t].mean()) - float(v[top - q:top][b].mean())) if t.any() and b.any() else 0.0
+    ch = s > 0.2                                                   # hue only means something where there's colour
+    t2, b2 = t & ch[:q], b & ch[top - q:top]
+    dh = abs(float(h[:q][t2].mean()) - float(h[top - q:top][b2].mean())) if t2.sum() > 50 and b2.sum() > 50 else 0.0
+    grad = float(np.clip(dv / 0.25 + dh / 0.12, 0, 1))
+    plain = 0.35 * colour + 0.65 * grad * colour                   # a clear sky: rich colour, best with a gradient
+    bl, cl = frac(blue), frac(cloud | dark_cloud)
+    sb = float(s[blue & m].mean()) if bl > 0 else 0.0
+    sc = float(s[(cloud | dark_cloud) & m].mean()) if cl > 0 else 0.0
+    clouds = float(np.clip(min(bl, cl) / 0.12, 0, 1) * np.clip((sb - sc - 0.15) / 0.2, 0, 1))
+    spread = float(v[m].std())
+    drama = float(np.clip((spread - 0.12) / 0.12, 0, 1)) * float(cl > 0.15)
+    quality = max(plain, clouds, drama * 0.9)
+    return float(quality), bool(drama >= 0.6)
+
+
 def full_moon(a):
     g = _gray(a) / 255
     if g.mean() > 0.28:
@@ -522,6 +572,12 @@ def grade(a: np.ndarray, point, golden: bool | None = None, sun_elev: float | No
         finds.append("Full moon")
     if rainbow(a):
         finds.append("Rainbow")
+    sq, dramatic = sky_quality(a)
+    if sq >= 0.3:                          # a sky worth looking at earns points, sunset or not
+        finds.append("Beautiful sky")
+        gr.sky = sq
+        if dramatic:
+            finds.append("Dramatic clouds")
     if len([b for b in _blobs(sal > np.percentile(sal, 95)) if b > 0.025]) >= 2:
         finds.append("More than one subject")
     if people is not None and people.faces:
