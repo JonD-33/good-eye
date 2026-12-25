@@ -295,23 +295,29 @@ def glinting(frame, tall=False):
     return ft.Stack([frame, glint])
 
 
+_CARD_PICS = {}
+
+
 def card_picture_file(c, st, aspect=None, width=1080):
-    """The whole card drawn as a picture (saved in the app's temporary folder), with its photo's box on the card
-    (0 to 1). Pictures keep their size and layout on every phone, which widgets don't always do."""
+    """The whole card drawn as a picture (JPEG bytes, kept while the app runs), with its photo's box on the card
+    (0 to 1). Pictures keep their size and layout on every phone, which widgets don't always do, and bytes
+    show the same on a phone, on Windows and in a browser."""
+    import io
     from goodeye import cardimage
     tier = c.tier if st.rarities else "Quartz"
-    key = abs(hash((str(c.output), os.path.getmtime(c.output) if os.path.exists(str(c.output)) else 0, tier, c.after,
-                    repr(getattr(c, "parts", None)), repr(getattr(c, "guides", None)), aspect, width,
-                    getattr(st, "card_back", None))))
-    folder = os.path.join(tempfile.gettempdir(), "goodeye_cards"); os.makedirs(folder, exist_ok=True)
-    out = os.path.join(folder, f"{key}.jpg")
-    im = cardimage.render(guided(c), tier, c.after, c.before, None, width, back=getattr(st, "card_back", None),
-                          parts=getattr(c, "parts", None), changes=list(getattr(c, "changes", None) or [])[:3],
-                          aspect=aspect)
-    box = im.info.get("photo_box", (0.08, 0.06, 0.84, 0.5))
-    if not os.path.exists(out):
-        im.save(out, quality=92)
-    return out, im.width, im.height, box
+    key = (str(c.output), os.path.getmtime(c.output) if os.path.exists(str(c.output)) else 0, tier, c.after,
+           repr(getattr(c, "parts", None)), repr(getattr(c, "guides", None)), aspect, width,
+           getattr(st, "card_back", None))
+    if key not in _CARD_PICS:
+        im = cardimage.render(guided(c), tier, c.after, c.before, None, width, back=getattr(st, "card_back", None),
+                              parts=getattr(c, "parts", None), changes=list(getattr(c, "changes", None) or [])[:3],
+                              aspect=aspect)
+        box = im.info.get("photo_box", (0.08, 0.06, 0.84, 0.5))
+        buf = io.BytesIO(); im.save(buf, "JPEG", quality=90)
+        if len(_CARD_PICS) > 24:
+            _CARD_PICS.clear()
+        _CARD_PICS[key] = (buf.getvalue(), im.width, im.height, box)
+    return _CARD_PICS[key]
 
 
 def card_picture(c, st, width, on_photo=None, on_card=None, aspect=None, hint=True):
