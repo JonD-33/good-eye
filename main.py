@@ -462,6 +462,7 @@ async def main(page: ft.Page):
 
     def add_group(cards):
         """New cards wait as not saved; holding a card saves or deletes it."""
+        collection.good_eye_boost(store, cards)          # once per install, in a new user's first 10 to 20 photos
         state["groups"].append(cards); state["cards"].extend(cards)
         collection.add_pending(store, cards)
         if any(c.tier == rarity.SECRET for c in cards) and not store.seen_secret:

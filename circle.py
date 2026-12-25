@@ -81,8 +81,11 @@ def bonus_block(parts, k=1, size=14.5):
     rows = [fade_strip(head, k, alpha="E0", pad=ft.Padding.only(left=10 * k, top=lift + 1 * k, bottom=2 * k,
                                                                  right=22 * k))]
     rows.append(ft.Container(height=3 * k))
-    rows += [fade_strip(ft.Text(f"+{p} {n}", size=size * k, weight=ft.FontWeight.BOLD, color="#B8FFD0",
-                                no_wrap=True), k) for p, n in parts[:6]]
+    if len(parts) > 6:                         # keep the card tidy; the hidden parts still count
+        parts = parts[:5] + [(sum(p for p, _ in parts[5:]), f"from {len(parts) - 5} more")]
+    rows += [fade_strip(ft.Text(f"+{p} {n}", size=size * k, weight=ft.FontWeight.BOLD,
+                                color="#FFD45A" if n == "you've got a good eye" else "#B8FFD0",
+                                no_wrap=True), k) for p, n in parts]
     return ft.Column(rows, spacing=1 * k, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START)
 
 

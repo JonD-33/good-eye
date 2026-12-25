@@ -31,3 +31,26 @@ def test_old_settings_turn_tips_on(tmp_path):
     assert s.settings.shooting_tips is True and s.settings.version == 2
     s.settings.shooting_tips = False; collection.save(s, f)
     assert collection.load(f).settings.shooting_tips is False      # turning them off sticks
+
+
+def test_good_eye_boost_once(tmp_path):
+    """Once per install, the best of a new user's first 10 to 20 photos is lifted to Diamond or
+    Masterpiece, shown as its own bonus line so the parts still add up."""
+    from pathlib import Path
+    from goodeye import collection, session
+    def cards(scores):
+        return [session.Card(Path(f"p{i}.jpg"), Path(f"p{i}_goodeye.jpg"), s - 5, s, "Ruby", 4, [], None,
+                             parts=[(20, "rule of thirds"), (4, "layers of depth")]) for i, s in enumerate(scores)]
+    st = collection.Store()
+    assert collection.good_eye_boost(st, cards([70, 72, 60, 65, 71, 68])) is None      # 6 photos: too soon
+    batch = cards([74, 81, 66, 79, 70, 60])
+    got = collection.good_eye_boost(st, batch)                                          # 12 photos: now
+    assert got is batch[1] and got.after == 90 and got.tier == "Diamond"
+    assert got.parts[0] == (9, collection.GOOD_EYE) and st.good_eye_given
+    assert collection.good_eye_boost(st, cards([88, 70])) is None                        # never again
+    st.photos_seen = 0; st.good_eye_given = False
+    big = cards([86] + [50] * 11)
+    assert collection.good_eye_boost(st, big).after == 97 and big[0].tier == "Masterpiece"
+    p = tmp_path / "g.json"; collection.save(st, p)
+    back = collection.load(p)
+    assert back.good_eye_given and back.photos_seen == 12

@@ -34,6 +34,8 @@ class Store:
     settings: Settings = field(default_factory=Settings)
     seen_secret: bool = False
     pending: list = field(default_factory=list)   # polished copies not saved yet; cleared when kept or deleted
+    photos_seen: int = 0          # photos graded on this install, for the one-time "You've got a good eye" boost
+    good_eye_given: bool = False  # that boost happens once per install
 
 
 def data_dir() -> Path:
@@ -47,7 +49,8 @@ def load(path: Path | None = None) -> Store:
         return Store()
     raw = json.loads(path.read_text(encoding="utf-8"))
     s = Store(cards=raw.get("cards", []), unlocked=raw.get("unlocked", []),
-              seen_secret=raw.get("seen_secret", False), pending=raw.get("pending", []))
+              seen_secret=raw.get("seen_secret", False), pending=raw.get("pending", []),
+              photos_seen=raw.get("photos_seen", 0), good_eye_given=raw.get("good_eye_given", False))
     raw_set = raw.get("settings", {})
     s.settings = Settings(**{k: v for k, v in raw_set.items() if k in Settings.__annotations__})
     if raw_set.get("version", 1) < 2:      # tips used to start off; they now start on
@@ -84,6 +87,33 @@ def add_cards(store: Store, new_cards) -> dict:
 def is_copy(path) -> bool:
     """Only Good Eye's own polished copies can ever be deleted, never an original photo."""
     return Path(str(path)).name.endswith("_goodeye.jpg")
+
+
+GOOD_EYE = "you've got a good eye"
+GOOD_EYE_FROM, GOOD_EYE_BY = 10, 20      # it lands somewhere in a new user's first 10 to 20 photos
+
+
+def good_eye_boost(store: Store, new_cards):
+    """Once per install: the best photo among a new user's first 10 to 20 is lifted to Diamond, or to
+    Masterpiece if it already scored 85 or more. The lift shows openly as its own bonus line,
+    "You've got a good eye", so the parts on the card still add up to the BONUS total.
+    Returns the card that got it, or None."""
+    from . import rarity
+    cards = [c for c in new_cards if c.skipped is None and c.output]
+    before = store.photos_seen
+    store.photos_seen = before + len(cards)
+    if store.good_eye_given or not cards or before >= GOOD_EYE_BY or store.photos_seen < GOOD_EYE_FROM:
+        return None
+    store.good_eye_given = True
+    best = max(cards, key=lambda c: c.after)
+    target = rarity.FLOOR["Masterpiece"] if best.after >= 85 else rarity.FLOOR["Diamond"]
+    lift = target - best.after
+    if lift <= 0:                     # already a Diamond or better: they've had the moment
+        return None
+    best.parts = [(lift, GOOD_EYE)] + [tuple(x) for x in (best.parts or [])]
+    best.after = target
+    best.tier = rarity.tier_for(target); best.stars = rarity.STARS[best.tier]
+    return best
 
 
 def add_pending(store: Store, new_cards) -> None:

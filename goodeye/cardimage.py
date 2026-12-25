@@ -50,7 +50,9 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     ph = Image.open(photo_path); ph = ImageOps.exif_transpose(ph).convert("RGB")
     pw = int(W - 2 * 46 * k); phh = int(pw * min(1.25, ph.height / ph.width))
     ph = ImageOps.fit(ph, (pw, phh), Image.LANCZOS)
-    parts = [tuple(x) for x in (parts or [])][:6]
+    parts = [tuple(x) for x in (parts or [])]
+    if len(parts) > 6:                                  # the hidden parts still count toward the total
+        parts = parts[:5] + [(sum(p for p, _ in parts[5:]), f"from {len(parts) - 5} more")]
     H = int(phh + max(330 * k, 250 * k + (52 + 6 + 34 * len(parts)) * k))
     im = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(im)
@@ -68,15 +70,20 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     col = TIER_RGB.get(tier, TXT)
     elite = tier in ("Diamond", "Masterpiece")
     x, y = 46 * k, 40 * k
-    f = _f("b", int(40 * k))
-    tw = d.textlength(tier.upper(), font=f); n = STARS.get(tier, 1)
-    _strip(im, [16 * k, y - 8 * k, x + tw + 30 * k + (n - 1) * 34 * k + 20 * k, y + 56 * k], 255, int(90 * k))
+    n = STARS.get(tier, 1)
+    hs = 1.0                                           # shrink the name and stars if they'd run off the card
+    while True:
+        f = _f("b", int(40 * k * hs)); tw = d.textlength(tier.upper(), font=f)
+        if x + tw + (30 + (n - 1) * 34 + 16) * k * hs <= W - 30 * k or hs < 0.6:
+            break
+        hs -= 0.05
+    _strip(im, [16 * k, y - 8 * k, x + tw + (30 + (n - 1) * 34 + 20) * k * hs, y + 56 * k], 255, int(90 * k))
     d = ImageDraw.Draw(im)
     d.text((x, y), tier.upper(), font=f, fill=(255, 255, 255) if elite else col,
            stroke_width=int(3 * k) if elite else 0, stroke_fill=(0, 0, 0))
     tw = d.textlength(tier.upper(), font=f)
-    for s in range(STARS.get(tier, 1)):
-        _star(d, x + tw + 30 * k + s * 34 * k, y + 24 * k, 14 * k, (255, 255, 255))
+    for s in range(n):
+        _star(d, x + tw + (30 + s * 34) * k * hs, y + 24 * k * hs + (1 - hs) * 20 * k, 14 * k * hs, (255, 255, 255))
     py = int(100 * k)
     im.paste(ph, (int(x), py))                          # the photo sits straight on the card
     r = 58 * k; cx = x + r
@@ -98,7 +105,8 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
             y = top + hh + gap + i * lh
             _strip(im, [x0 - 10 * k, y, x0 + d.textlength(t, font=pf) + 6 * k, y + lh - 3 * k], 205, int(30 * k))
             d = ImageDraw.Draw(im)
-            d.text((x0, y + (lh - 3 * k) / 2), t, font=pf, fill=(184, 255, 208), anchor="lm")
+            gold = parts[i][1] == "you've got a good eye"
+            d.text((x0, y + (lh - 3 * k) / 2), t, font=pf, fill=(255, 212, 90) if gold else (184, 255, 208), anchor="lm")
     d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(10, 9, 22), outline=col if not elite else (225, 220, 255),
               width=int(9 * k))
     d.text((cx, cy - 22 * k), "SCORE", font=_f("b", int(17 * k)), fill=(224, 222, 240), anchor="mm")
