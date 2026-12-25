@@ -194,4 +194,4 @@ def test_card_bonus_block():
     col = bonus_block([(14, "rule of thirds"), (4, "layers of depth"), (4, "negative space")])
     head = col.controls[0].content
     assert head.value == "BONUS +22"
-    assert [c.content.value for c in col.controls[2:]] == ["+14 rule of thirds", "+4 layers of depth", "+4 negative space"]
+    assert [c.content.value for c in col.controls[2:]] == ["+14 Rule of thirds", "+4 Layers of depth", "+4 Negative space"]

@@ -47,6 +47,7 @@ def test_good_eye_boost_once(tmp_path):
     got = collection.good_eye_boost(st, batch)                                          # 12 photos: now
     assert got is batch[1] and got.after == 90 and got.tier == "Diamond"
     assert got.parts[0] == (9, collection.GOOD_EYE) and st.good_eye_given
+    assert collection.GOOD_EYE == "You've got a Good Eye"
     assert collection.good_eye_boost(st, cards([88, 70])) is None                        # never again
     st.photos_seen = 0; st.good_eye_given = False
     big = cards([86] + [50] * 11)

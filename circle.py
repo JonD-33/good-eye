@@ -66,6 +66,12 @@ def fade_strip(content, k=1, alpha="D2", pad=None):
                                                                              right=20 * k))
 
 
+def label(n):
+    """A bonus part as it reads on a card: first letter capital, and the app's name always "Good Eye"."""
+    n = str(n).replace("good eye", "Good Eye")
+    return n[:1].upper() + n[1:]
+
+
 def bonus_block(parts, k=1, size=14.5):
     """BONUS +N in darker green, a thin line exactly as wide as that text, and the parts under it in
     lighter green. The parts always add up to N."""
@@ -83,8 +89,7 @@ def bonus_block(parts, k=1, size=14.5):
     rows.append(ft.Container(height=3 * k))
     if len(parts) > 6:                         # keep the card tidy; the hidden parts still count
         parts = parts[:5] + [(sum(p for p, _ in parts[5:]), f"from {len(parts) - 5} more")]
-    rows += [fade_strip(ft.Text(f"+{p} {n}", size=size * k, weight=ft.FontWeight.BOLD,
-                                color="#FFD45A" if n == "you've got a good eye" else "#B8FFD0",
+    rows += [fade_strip(ft.Text(f"+{p} {label(n)}", size=size * k, weight=ft.FontWeight.BOLD, color="#B8FFD0",
                                 no_wrap=True), k) for p, n in parts]
     return ft.Column(rows, spacing=1 * k, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START)
 
@@ -96,7 +101,7 @@ SILVER = ["#8E929E", "#F4F5F8", "#A9ADB8", "#FFFFFF", "#7D818C", "#D9DCE3"]
 SPEED = 450   # ms for one turn
 PEARL = ["#FFFFFF", "#FFC4E4", "#C4FFE8", "#D6C6FF", "#BEEAFF", "#FFFFFF"]     # Diamond shimmer
 SHINE = ["#C8CCD6", "#FFFFFF", "#A0A5B2", "#FFFFFF", "#D2D6DE"]                 # Masterpiece silver
-ELITE_GLOW = {"Diamond": ["#B3FFFFFF"], "Masterpiece": ["#CC7C5CFF", "#CC26C6FA"]}
+ELITE_GLOW = {"Diamond": ["#B3FFFFFF"], "Masterpiece": ["#FF8C6CFF", "#E626C6FA", "#99FFFFFF"]}   # Masterpiece glows strongest
 
 
 def tier_name(tier, color, size):
@@ -124,7 +129,9 @@ def tier_frame(tier, color, k, content=None, **kw):
     if tier in ELITE_GLOW:
         kw["gradient"] = ft.LinearGradient(begin=ft.Alignment(-1, -1), end=ft.Alignment(1, 1),
                                            colors=PEARL if tier == "Diamond" else SHINE)
-        kw["shadow"] = [ft.BoxShadow(blur_radius=18 * k, spread_radius=1 * k, color=c) for c in ELITE_GLOW[tier]]
+        big = tier == "Masterpiece"
+        kw["shadow"] = [ft.BoxShadow(blur_radius=(30 if big else 18) * k, spread_radius=(4 if big else 1) * k, color=c)
+                        for c in ELITE_GLOW[tier]]
     else:
         kw["bgcolor"] = color
     return ft.Container(content, **kw)
@@ -286,7 +293,7 @@ class CardCircle:
                               clip_behavior=ft.ClipBehavior.NONE)
         self.dots = ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=6)
         self.view = ft.Column([
-            ft.Text("You have a good eye", size=24, weight=ft.FontWeight.BOLD, color=TXT,
+            ft.Text("You have a Good Eye", size=24, weight=ft.FontWeight.BOLD, color=TXT,
                     text_align=ft.TextAlign.CENTER),
             ft.Text(f"Here {'are' if self.n != 1 else 'is'} your {self.n} polished photo{'s' if self.n != 1 else ''}", color=SUB, text_align=ft.TextAlign.CENTER),
             ft.GestureDetector(content=self.stack, on_horizontal_drag_end=self.swipe),

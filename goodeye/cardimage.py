@@ -1,5 +1,5 @@
 """Draws a card as a picture to share: the polished photo framed with its tier, stars and score,
-plus a small "Made with Good Eye" mark. Pillow only, so it works on the phone."""
+with its BONUS list and what was fixed. Pillow only, so it works on the phone."""
 from __future__ import annotations
 import io
 import os
@@ -43,7 +43,7 @@ _plate = lambda im, box: _strip(im, box)
 
 
 def render(photo_path, tier: str, score: int, before: int | None = None, icon_path: str | None = None,
-           width: int = 1080, back: str | None = None, parts=None) -> Image.Image:
+           width: int = 1080, back: str | None = None, parts=None, changes=None) -> Image.Image:
     from . import cardbacks
     k = width / 540
     W = width
@@ -51,9 +51,10 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     pw = int(W - 2 * 46 * k); phh = int(pw * min(1.25, ph.height / ph.width))
     ph = ImageOps.fit(ph, (pw, phh), Image.LANCZOS)
     parts = [tuple(x) for x in (parts or [])]
+    changes = [tuple(x) for x in (changes or [])][:3]          # what was wrong and what was fixed
     if len(parts) > 6:                                  # the hidden parts still count toward the total
         parts = parts[:5] + [(sum(p for p, _ in parts[5:]), f"from {len(parts) - 5} more")]
-    H = int(phh + max(330 * k, 250 * k + (52 + 6 + 34 * len(parts)) * k))
+    H = int(phh + max(220 * k, 150 * k + (52 + 6 + 34 * len(parts)) * k) + (44 * len(changes) + 30) * k)
     im = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(im)
     # silver edge
@@ -88,11 +89,25 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     im.paste(ph, (int(x), py))                          # the photo sits straight on the card
     r = 58 * k; cx = x + r
     cy = py + phh + max(86 * k, 34 * k + (52 + 6 + 34 * len(parts)) * k / 2)
+    if elite:                                         # a glowing aura round the score, under the text; Masterpiece's is the strongest
+        from PIL import ImageFilter
+        glow = Image.new("RGBA", im.size, (0, 0, 0, 0)); gd = ImageDraw.Draw(glow)
+        rings = [((255, 255, 255, 190), 14, 18)] if tier == "Diamond" else \
+                [((124, 80, 255, 255), 52, 30), ((124, 80, 255, 255), 30, 18), ((40, 200, 255, 255), 14, 10)]
+        for c, grow, blur in rings:
+            layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
+            ImageDraw.Draw(layer).ellipse([cx - r - grow * k, cy - r - grow * k, cx + r + grow * k, cy + r + grow * k],
+                                          fill=c)
+            glow.alpha_composite(layer.filter(ImageFilter.GaussianBlur(blur * k)))
+        base = im.convert("RGBA"); base.alpha_composite(glow); im.paste(base.convert("RGB"))
+        d = ImageDraw.Draw(im)
     if parts:                                         # BONUS +N and its parts, centred right of the ring
         total = sum(p for p, _ in parts)
         hf, pf = _f("b", int(32 * k)), _f("b", int(25 * k))
         head = f"BONUS +{total}"; hw = d.textlength(head, font=hf)
-        rows = [f"+{p} {n}" for p, n in parts]
+        def label(n):
+            n = str(n).replace("good eye", "Good Eye"); return n[:1].upper() + n[1:]
+        rows = [f"+{p} {label(n)}" for p, n in parts]
         bw = max([hw] + [d.textlength(t, font=pf) for t in rows])
         hh, gap, lh = 52 * k, 6 * k, 34 * k
         top = cy - (hh + gap + lh * len(rows)) / 2
@@ -105,23 +120,21 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
             y = top + hh + gap + i * lh
             _strip(im, [x0 - 10 * k, y, x0 + d.textlength(t, font=pf) + 6 * k, y + lh - 3 * k], 205, int(30 * k))
             d = ImageDraw.Draw(im)
-            gold = parts[i][1] == "you've got a good eye"
-            d.text((x0, y + (lh - 3 * k) / 2), t, font=pf, fill=(255, 212, 90) if gold else (184, 255, 208), anchor="lm")
+            d.text((x0, y + (lh - 3 * k) / 2), t, font=pf, fill=(184, 255, 208), anchor="lm")
     d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(10, 9, 22), outline=col if not elite else (225, 220, 255),
               width=int(9 * k))
     d.text((cx, cy - 22 * k), "SCORE", font=_f("b", int(17 * k)), fill=(224, 222, 240), anchor="mm")
     d.text((cx, cy + 14 * k), str(score), font=_f("b", int(46 * k)), fill=TXT, anchor="mm")
-    # Made with Good Eye
-    my = H - 52 * k
-    mark = "Made with Good Eye"
-    mw = d.textlength(mark, font=_f("r", int(20 * k)))
-    mx = W - 46 * k - mw
-    _strip(im, [mx - (50 if icon_path else 10) * k, my - 22 * k, mx + mw + 4 * k, my + 22 * k], 208, int(14 * k))
-    d = ImageDraw.Draw(im)
-    if icon_path and os.path.exists(icon_path):
-        ic = Image.open(icon_path).convert("RGBA").resize((int(30 * k), int(30 * k)), Image.LANCZOS)
-        im.paste(ic, (int(mx - 38 * k), int(my - 15 * k)), ic)
-    d.text((mx, my), mark, font=_f("r", int(20 * k)), fill=(190, 186, 225), anchor="lm")
+    # what was wrong and what was fixed, on fading strips from the left edge
+    lf = _f("r", int(22 * k)); ly = cy + max(r, (52 + 6 + 34 * len(parts)) * k / 2) + 30 * k
+    for what, why in changes:
+        t = f"\u2022 {what}: {why}"; fs = 22
+        while d.textlength(t, font=lf) > W - x - 40 * k and fs > 15:   # a long line gets a little smaller, never cut
+            fs -= 1; lf = _f("r", int(fs * k))
+        _strip(im, [16 * k, ly - 18 * k, x + d.textlength(t, font=lf) + 8 * k, ly + 18 * k], 205, int(50 * k))
+        d = ImageDraw.Draw(im)
+        d.text((x, ly), t, font=lf, fill=TXT, anchor="lm")
+        ly += 44 * k; lf = _f("r", int(22 * k))
     return im
 
 

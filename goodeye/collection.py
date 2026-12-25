@@ -34,7 +34,7 @@ class Store:
     settings: Settings = field(default_factory=Settings)
     seen_secret: bool = False
     pending: list = field(default_factory=list)   # polished copies not saved yet; cleared when kept or deleted
-    photos_seen: int = 0          # photos graded on this install, for the one-time "You've got a good eye" boost
+    photos_seen: int = 0          # photos graded on this install, for the one-time "You've got a Good Eye" boost
     good_eye_given: bool = False  # that boost happens once per install
 
 
@@ -72,7 +72,8 @@ def add_cards(store: Store, new_cards) -> dict:
     for c in new_cards:
         if c.skipped is None and c.output:
             store.cards.append({"path": str(c.output), "tier": c.tier, "score": c.after,
-                                "parts": [list(x) for x in getattr(c, "parts", [])]})
+                                "parts": [list(x) for x in getattr(c, "parts", [])],
+                                "changes": [list(x) for x in (c.changes or [])][:3]})
     n = counts(store)
     earned = []
     for name, tier, need in UNLOCKS:
@@ -89,14 +90,14 @@ def is_copy(path) -> bool:
     return Path(str(path)).name.endswith("_goodeye.jpg")
 
 
-GOOD_EYE = "you've got a good eye"
+GOOD_EYE = "You've got a Good Eye"
 GOOD_EYE_FROM, GOOD_EYE_BY = 10, 20      # it lands somewhere in a new user's first 10 to 20 photos
 
 
 def good_eye_boost(store: Store, new_cards):
     """Once per install: the best photo among a new user's first 10 to 20 is lifted to Diamond, or to
     Masterpiece if it already scored 85 or more. The lift shows openly as its own bonus line,
-    "You've got a good eye", so the parts on the card still add up to the BONUS total.
+    "You've got a Good Eye", so the parts on the card still add up to the BONUS total.
     Returns the card that got it, or None."""
     from . import rarity
     cards = [c for c in new_cards if c.skipped is None and c.output]

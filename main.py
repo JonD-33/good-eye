@@ -497,18 +497,19 @@ async def main(page: ft.Page):
         except Exception:
             pass
 
-    async def share_card(path, tier, score, before=None, parts=None):
+    async def share_card(path, tier, score, before=None, parts=None, changes=None):
         from goodeye import cardimage
         icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
         data = await asyncio.to_thread(cardimage.render_jpeg, str(path), tier, score, before, icon,
-                                       back=store.settings.card_back, parts=parts)
+                                       back=store.settings.card_back, parts=parts,
+                                       changes=changes)
         try:
             await sharer.share_files([ft.ShareFile.from_bytes(data, mime_type="image/jpeg", name="good-eye-card.jpg")],
                                      text=f"My {tier} card, score {score}, from Good Eye")
         except Exception:
             pass
 
-    def share_menu(path, tier, score, before=None, parts=None):
+    def share_menu(path, tier, score, before=None, parts=None, changes=None):
         def close():
             try:
                 page.pop_dialog()
@@ -528,7 +529,7 @@ async def main(page: ft.Page):
             row(ft.Icons.IMAGE, "Share the photo", "Just the polished photo",
                 lambda e: pick(share_photo, path)),
             row(ft.Icons.STYLE, "Share the card", "The photo as its card, with tier, stars and score",
-                lambda e: pick(share_card, path, tier, score, before, parts)),
+                lambda e: pick(share_card, path, tier, score, before, parts, changes)),
         ], spacing=10, tight=True), padding=20), bgcolor="#1A1C28", show_drag_handle=True))
 
     def card_menu(c, i=None, in_collection=False, after=None):
@@ -578,9 +579,10 @@ async def main(page: ft.Page):
         path = c["path"] if in_collection else c.output
         before = None if in_collection else c.before
         parts = c.get("parts") if in_collection else getattr(c, "parts", None)
+        changes = c.get("changes") if in_collection else getattr(c, "changes", None)
 
         def do_share(e):
-            close(); share_menu(path, tier, score, before, parts)
+            close(); share_menu(path, tier, score, before, parts, changes)
         rows += [row(ft.Icons.SHARE, VIOLET, "Share", do_share),
                  row(ft.Icons.DOWNLOAD, CYAN, "Save to my phone", do_phone),
                  row(ft.Icons.CLOSE, "#F0465A", "Delete this card", do_delete, "#F0465A"),
