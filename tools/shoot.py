@@ -128,6 +128,11 @@ wait_for("Swipe to turn")
 print("semantics nodes:", d.execute_script("return document.querySelectorAll('flt-semantics').length"))
 print("page:", d.execute_script("return document.body.innerHTML.slice(0, 600)"))
 shot("01-circle", "You have a Good Eye")
+if os.environ.get("SHOOT_LOOK"):                       # the look run: the circle, a turn, and the card after it
+    swipe(-220, "05a-turning"); shot("05-after-swipe")
+    with open(os.path.join(OUT, "results.txt"), "w") as f:
+        f.write("\n".join(results) + "\n")
+    d.quit(); raise SystemExit
 tap("SCORE", "largest"); shot("02-open-card", "Back to the circle")
 tap("Tap photo to open"); shot("03-photo-alone", "Back to card")
 tap("Back to card"); tap("Back to the circle"); shot("04-back-to-circle", "Swipe to turn")
