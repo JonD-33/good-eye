@@ -84,22 +84,16 @@ def save_anim(frames, path, ms):
                    method=4, minimize_size=True)
 
 
-# The gleam, as one picture that plays by itself (so the phone animates it with no work from the app):
-# two laps round the edge in 3.6 s, with the shine sweeping across at the start of each loop.
+# The gleam, as one moving picture that plays by itself: two lights running round the silver edge, two laps in
+# 3.6 s. It stays on the edge only and never crosses the photo (FJ, Dec 25).
 def gleam_loop(w, h, path):
-    one = gleam_card(w, h); frames = []
-    n = 48
-    for f in range(n):
-        t = f / n * 3.6
-        im = one(t / 1.8 % 1)
-        p = -0.4 + 1.8 * (t / 0.6)
-        if p <= 1.4:
-            sd = ImageDraw.Draw(sh := Image.new("RGBA", (w, h), (0, 0, 0, 0)))
-            x0 = p * w
-            sd.polygon([(x0, 0), (x0 + w * .18, 0), (x0 + w * .18 - h * .35, h), (x0 - h * .35, h)], fill=(255, 255, 255, 70))
-            sd.polygon([(x0 + w * .22, 0), (x0 + w * .26, 0), (x0 + w * .26 - h * .35, h), (x0 + w * .22 - h * .35, h)],
-                       fill=(255, 255, 255, 90))
-            im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(3)))
+    one = gleam_card(w, h)
+    edge = int(w * 0.03) + 2                       # the silver frame's width on the card
+    keep = Image.new("L", (w, h), 255); ImageDraw.Draw(keep).rectangle([edge, edge, w - 1 - edge, h - 1 - edge], fill=0)
+    frames = []
+    for f in range(48):
+        im = one(f / 48 * 3.6 / 1.8 % 1)
+        im.putalpha(Image.fromarray(np.minimum(np.array(im.getchannel("A")), np.array(keep))))
         frames.append(im)
     save_anim(frames, path, 75)
 
