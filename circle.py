@@ -379,7 +379,7 @@ class CardCircle:
         front = self.front()
         c = self.cards[front]
         col = self.tc.get(c.tier, "#7C5CFF") if self.st.rarities else "#7C5CFF"
-        self.glow.shadow = ft.BoxShadow(blur_radius=90, spread_radius=10, color=ft.Colors.with_opacity(0.45, col))
+        self.glow.shadow = ft.BoxShadow(blur_radius=90, spread_radius=10, color=ft.Colors.with_opacity(0.32, col))
         if self.n <= 12:   # a batch is at most 10, so this is the normal case
             self.dots.controls = [ft.Container(width=22 if k == front else 10, height=5,
                                                bgcolor="#26C6FA" if k == front else "#3C4054") for k in range(self.n)]

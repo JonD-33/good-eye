@@ -12,6 +12,8 @@ opts.add_argument("--no-sandbox")
 opts.add_argument("--window-size=412,915")              # phone size; desktop mode so accessibility can be switched on
 opts.add_argument("--force-device-scale-factor=2.625")
 d = webdriver.Chrome(options=opts)
+# a phone-sized page (412 by 870, like a Pixel with the status bar taken off)
+d.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {"width": 412, "height": 870, "deviceScaleFactor": 2.625, "mobile": False})
 results = []
 FIND = """
 const want = arguments[0], exact = arguments[1];
@@ -58,7 +60,7 @@ def tap(text, pick="first", exact=False):
         return False
     # the smallest box holding the text is the button or label itself (bigger ones are whole screens);
     # for the front card, the biggest SCORE that isn't a whole screen
-    small = [r for r in boxes if r[2] * r[3] < 0.4 * 502 * 774] or boxes
+    small = [r for r in boxes if r[2] * r[3] < 0.4 * 412 * 870] or boxes
     b = max(small, key=lambda r: r[2] * r[3]) if pick == "largest" else min(boxes, key=lambda r: r[2] * r[3])
     results.append(f"tap {text!r} at {[round(v) for v in b]} of {len(boxes)}")
     click_at(b[0] + b[2] / 2, b[1] + b[3] / 2)
@@ -76,7 +78,7 @@ def shot(name, expect=None):
 
 def swipe(dx, mid=None):
     boxes = find("SCORE")
-    small = [r for r in boxes if r[2] * r[3] < 0.4 * 502 * 774]
+    small = [r for r in boxes if r[2] * r[3] < 0.4 * 412 * 870]
     b = max(small, key=lambda r: r[2] * r[3]) if small else [150, 300, 100, 100]
     x, y = b[0] + b[2] / 2, b[1] + b[3] / 2
     mouse("mouseMoved", x, y); mouse("mousePressed", x, y, 1)
