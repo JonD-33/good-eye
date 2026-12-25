@@ -497,19 +497,19 @@ async def main(page: ft.Page):
         except Exception:
             pass
 
-    async def share_card(path, tier, score, before=None, parts=None, changes=None):
+    async def share_card(path, tier, score, before=None, parts=None, changes=None, minus=None):
         from goodeye import cardimage
         icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "icon.png")
         data = await asyncio.to_thread(cardimage.render_jpeg, str(path), tier, score, before, icon,
                                        back=store.settings.card_back, parts=parts,
-                                       changes=changes)
+                                       changes=changes, minus=minus)
         try:
             await sharer.share_files([ft.ShareFile.from_bytes(data, mime_type="image/jpeg", name="good-eye-card.jpg")],
                                      text=f"My {tier} card, score {score}, from Good Eye")
         except Exception:
             pass
 
-    def share_menu(path, tier, score, before=None, parts=None, changes=None):
+    def share_menu(path, tier, score, before=None, parts=None, changes=None, minus=None):
         def close():
             try:
                 page.pop_dialog()
@@ -529,7 +529,7 @@ async def main(page: ft.Page):
             row(ft.Icons.IMAGE, "Share the photo", "Just the polished photo",
                 lambda e: pick(share_photo, path)),
             row(ft.Icons.STYLE, "Share the card", "The photo as its card, with tier, stars and score",
-                lambda e: pick(share_card, path, tier, score, before, parts, changes)),
+                lambda e: pick(share_card, path, tier, score, before, parts, changes, minus)),
         ], spacing=10, tight=True), padding=20), bgcolor="#1A1C28", show_drag_handle=True))
 
     def card_menu(c, i=None, in_collection=False, after=None):
@@ -580,9 +580,10 @@ async def main(page: ft.Page):
         before = None if in_collection else c.before
         parts = c.get("parts") if in_collection else getattr(c, "parts", None)
         changes = c.get("changes") if in_collection else getattr(c, "changes", None)
+        minus = c.get("minus") if in_collection else getattr(c, "minus", None)
 
         def do_share(e):
-            close(); share_menu(path, tier, score, before, parts, changes)
+            close(); share_menu(path, tier, score, before, parts, changes, minus)
         rows += [row(ft.Icons.SHARE, VIOLET, "Share", do_share),
                  row(ft.Icons.DOWNLOAD, CYAN, "Save to my phone", do_phone),
                  row(ft.Icons.CLOSE, "#F0465A", "Delete this card", do_delete, "#F0465A"),
@@ -762,7 +763,7 @@ async def main(page: ft.Page):
             return ft.Column([sw_box, ft.Text(name, color=TXT if on else SUB, size=11)],
                              horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=4, tight=True)
         backs = ft.Column([ft.Text("Card back", color=TXT, size=16),
-                           ft.Text("The colour inside your cards. Indigo is the default.", color=SUB, size=12),
+                           ft.Text("The color inside your cards. Indigo is the default.", color=SUB, size=12),
                            ft.Row([back_swatch(n) for n in cardbacks.BACKS], wrap=True, spacing=10, run_spacing=10)],
                           spacing=6)
         return ft.Column(scroll=ft.ScrollMode.AUTO, spacing=14, controls=[
@@ -779,7 +780,7 @@ async def main(page: ft.Page):
             ft.Text("How Good Eye works", color=TXT, size=18, weight=ft.FontWeight.W_600),
             ft.Text("Pick photos or take new ones with the camera at the top. Tap Take a look, and each photo "
                     "is polished and scored out of 100: up to 60 for how well it's taken (sharp focus, exposure, clean "
-                    "detail, a level horizon, true colour), plus up to 40 bonus points for how you shot it. "
+                    "detail, a level horizon, true color), plus up to 40 bonus points for how you shot it. "
                     "The card's BONUS list names every one, like +18 rule of thirds or +6 golden hour, and they "
                     "add up to the bonus.", color=SUB, size=13),
             ft.Text("The score sets the card's gem: Quartz under 60, Sapphire 60, Emerald 70, Ruby 80, "
@@ -853,8 +854,17 @@ async def main(page: ft.Page):
         taken = ft.Text("Take as many as you like", color="white")
         cam = fc.Camera(expand=True, preview_enabled=True)
         note = ft.Text("", color="#FFC440", visible=False, text_align=ft.TextAlign.CENTER)
+        flash = ft.Container(bgcolor="white", opacity=0, left=0, right=0, top=0, bottom=0, ignore_interactions=True,
+                             animate_opacity=ft.Animation(260, ft.AnimationCurve.EASE_OUT))
+
+        async def blink():
+            """A quick white flash so you can see the photo was taken."""
+            flash.opacity = 0.95; page.update()
+            await asyncio.sleep(0.07)
+            flash.opacity = 0; page.update()
 
         async def shoot(e):
+            page.run_task(blink)
             try:
                 data = await cam.take_picture()
             except Exception:
@@ -877,7 +887,7 @@ async def main(page: ft.Page):
         shutter = ft.Container(width=76, height=76, border_radius=38, bgcolor="white",
                                border=ft.Border.all(5, "#7C5CFF"), on_click=shoot)
         page.views.append(ft.View(route="/camera", bgcolor="black", padding=0, controls=[
-            ft.Stack([cam, ft.Container(note, alignment=ft.Alignment(0, 0), padding=30)], expand=True),
+            ft.Stack([cam, ft.Container(note, alignment=ft.Alignment(0, 0), padding=30), flash], expand=True),
             ft.Container(ft.Row([ft.TextButton("Done", on_click=done), shutter, taken],
                                 alignment=ft.MainAxisAlignment.SPACE_AROUND,
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER), padding=16, bgcolor="black")]))
@@ -910,6 +920,11 @@ async def main(page: ft.Page):
     page.navigation_bar = nav_bar
     page.appbar = app_bar
     show(home_screen())
+    demo = os.environ.get("GOODEYE_DEMO_DIR")     # only for the automatic screen check; never set in the apps
+    if demo:
+        from pathlib import Path as _P
+        await add_paths(sorted(str(p) for p in _P(demo).glob("*.jpg")))
+        await start(None)
 
 
 if __name__ == "__main__":

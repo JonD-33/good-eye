@@ -70,7 +70,7 @@ def polish(im: Image.Image, s: Settings | None = None, preview: Image.Image | No
     if abs(warmth) > 0.05:
         w = warmth * k
         gain[0] *= 1 + w * 0.12; gain[2] *= 1 - w * 0.12
-        changes.append((f"{'Warmed' if w > 0 else 'Cooled'}", "the colours leaned blue" if w > 0 else "the colours leaned yellow"))
+        changes.append((f"{'Warmed' if w > 0 else 'Cooled'}", "the colors leaned blue" if w > 0 else "the colors leaned yellow"))
     c = 1 + (contrast - 1) * k
     if abs(c - 1) > 0.02:
         changes.append((f"Contrast {c:.2f}x", "the photo looked flat" if c > 1 else "the photo was harsh"))

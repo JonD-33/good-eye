@@ -1,0 +1,24 @@
+name: screen check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt flet-web==1.1.4 selenium
+      - name: Run the app in a phone-sized browser and tap through it
+        run: |
+          python tools/screen_check.py > app.log 2>&1 &
+          for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8550 && break; sleep 2; done
+          python tools/shoot.py screens || true
+          tail -50 app.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: good-eye-screens
+          path: screens

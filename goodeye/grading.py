@@ -20,24 +20,76 @@ COMPOSITION_FINDS = {
 }
 EXTRA_FINDS = {
     "Golden hour light": 6, "Blue hour light": 5, "Sunset": 4, "Side light": 3, "Backlight": 3,
-    "Colour pop": 4, "Complementary colours": 3, "Vibrant colour": 2,
+    "Color pop": 4, "Complementary colors": 3, "Vibrant color": 2,
     "Smile": 4, "Whole group": 4, "Looking at the camera": 3,
+    "People": 6, "Scenery": 5,
     "Full moon": 5, "Rainbow": 5,
 }
-PLACEMENT = {"golden": ("golden spiral", 24), "thirds": ("rule of thirds", 22), "centre": ("balanced centre", 20)}
+PLACEMENT = {"golden": ("golden spiral", 24), "thirds": ("rule of thirds", 22), "centre": ("balanced center", 20)}
 COMPOSITION_CAP, EXTRA_CAP = 30, 10
 CARD_NAME = {
     "Leading lines": "leading lines", "Symmetry": "symmetry", "Natural frame": "natural frame",
     "Layers of depth": "layers of depth", "Negative space": "negative space",
     "Subject fills the frame": "fills the frame", "More than one subject": "two subjects",
     "Golden hour light": "golden hour", "Blue hour light": "blue hour", "Sunset": "sunset",
-    "Side light": "side light", "Backlight": "backlight", "Colour pop": "colour pop",
-    "Complementary colours": "matching colours", "Vibrant colour": "vibrant colour",
+    "Side light": "side light", "Backlight": "backlight", "Color pop": "color pop",
+    "Complementary colors": "matching colors", "Vibrant color": "vibrant color",
     "Smile": "smile", "Whole group": "whole group", "Looking at the camera": "eyes on camera",
+    "People": "people", "Scenery": "scenery",
     "Full moon": "full moon", "Rainbow": "rainbow",
 }
 BONUS = {**COMPOSITION_FINDS, **EXTRA_FINDS}       # every find and its points
 POINTS = BONUS                                      # older name, used for the chips on an open card
+
+
+# Points off for a photo with little to look at (simple rules, no model): shown on the card, never hidden.
+DULL = {"screen": ("photo of a screen", 15), "clutter": ("busy, cluttered scene", 12), "plain": ("plain, little to see", 10)}
+
+
+def subject_interest(a, people=None):
+    """What the photo is of, by simple cues. Returns (finds, dull_key):
+    finds may hold "People" (faces found) or "Scenery" (sky over land, greenery, water);
+    dull_key is "screen", "clutter" or "plain" for a low-interest shot, or None."""
+    h, s, v = _hsv(a)
+    H, W = v.shape
+    g = _gray(a)
+    gy, gx = np.gradient(g)
+    mag = np.hypot(gx, gy)
+    smooth = _blur(mag, 3) < 6
+    finds = []
+    faces = people is not None and getattr(people, "faces", None)
+    if faces:
+        finds.append("People")
+    top = slice(0, H // 3)
+    sky_blue = (h > 0.5) & (h < 0.72) & (s > 0.15) & (v > 0.35) & smooth
+    sky_top = float(sky_blue[top].mean())
+    top_rows = float(sky_blue[: max(2, H // 20)].mean())           # blue sky reaches the top edge
+    ground = slice(H // 2, H)
+    ground_detail = float(mag[ground].mean())
+    green = float(((h > 0.17) & (h < 0.45) & (s > 0.25) & (v > 0.15)).mean())
+    water = float(((h > 0.5) & (h < 0.66) & (s > 0.2) & (v > 0.25))[ground].mean())
+    warm_sky = float((((h < 0.12) | (h > 0.95)) & (s > 0.3) & (v > 0.55) & smooth)[top].mean())
+    outdoors = (sky_top > 0.45 and top_rows > 0.6 and ground_detail > 2.0) or green > 0.3 or \
+               (sky_top > 0.35 and water > 0.25) or (warm_sky > 0.4 and float(s.mean()) > 0.35)
+    if outdoors:
+        finds.append("Scenery")
+    if finds:
+        return finds, None
+    # nothing that draws the eye: a screen, clutter or a plain wall?
+    sat = float(s.mean())
+    bright = (v > 0.72) & (s < 0.2)
+    near_bright = _blur(bright.astype(np.float32), 4) > 0.6
+    text = float(((mag > 20) & near_bright).mean() / (near_bright.mean() + 1e-6))   # small sharp marks on white
+    if float(bright.mean()) > 0.3 and sat < 0.15 and text > 0.01:
+        return finds, "screen"
+    busy = mag > 14
+    cells = [float(busy[i * H // 3:(i + 1) * H // 3, j * W // 3:(j + 1) * W // 3].mean())
+             for i in range(3) for j in range(3)]
+    if sum(c > 0.1 for c in cells) >= 7 and sat < 0.35:            # busy all over, no clear subject
+        return finds, "clutter"
+    if float(mag.mean()) < 4.5 and sat < 0.3:
+        return finds, "plain"
+    return finds, None
 
 
 def capped(parts, cap):
@@ -56,13 +108,13 @@ TIPS = {
     "clipping": "Tap the bright part of the screen before you shoot, so the sky keeps its detail.",
     "crushed": "Lighting the subject from the front, or tapping the shadows to focus, brings back dark detail.",
     "noise": "More light, or holding very still, keeps the photo clean of grain.",
-    "cast": "Turning off coloured lights or shooting near a window keeps colours true.",
+    "cast": "Turning off colored lights or shooting near a window keeps colors true.",
     "motion": "A faster moment, or bracing against something, freezes the movement.",
     "glare": "Shading the lens with your hand, or stepping a little to the side, cuts glare.",
     "cut": "Leaving a little room around the subject keeps it whole in the frame.",
     "harsh": "Midday sun gives hard shadows; shade or early morning light is softer.",
-    "dull": "A colourful subject or a bit of side light makes the colours stand out.",
-    "garish": "Colours look strong already; a gentler filter, or none, will look more natural.",
+    "dull": "A colorful subject or a bit of side light makes the colors stand out.",
+    "garish": "Colors look strong already; a gentler filter, or none, will look more natural.",
     "lines": "Roads, rails or fences that run toward the subject lead the eye into the photo.",
     "fill": "Stepping closer so the subject fills more of the frame makes it stand out.",
     "blink": "Taking a few shots in a row gives you one with everyone's eyes open.",
@@ -78,6 +130,7 @@ class Grade:
     finds: list = field(default_factory=list)       # names from BONUS that this photo earned
     problems: list = field(default_factory=list)    # keys from TIPS, worst first
     details: dict = field(default_factory=dict)
+    dull: str | None = None               # screen, clutter or plain: a low-interest photo (points off)
 
 
 # ---------- helpers ----------
@@ -327,13 +380,13 @@ def colour_finds(a):
         hist = hist / hist.sum()
         for i in range(12):
             if hist[i] > 0.15 and hist[(i + 6) % 12] + max(hist[(i + 5) % 12], hist[(i + 7) % 12]) > 0.12:
-                finds.append("Complementary colours"); break
+                finds.append("Complementary colors"); break
     if np.median(s) < 0.18:
         pop = (s > 0.55) & (v > 0.3)
         if 0.01 < pop.mean() < 0.18:
             blobs = _blobs(pop)
             if blobs and blobs[0] > 0.005:
-                finds.append("Colour pop")
+                finds.append("Color pop")
     return finds
 
 
@@ -451,7 +504,7 @@ def grade(a: np.ndarray, point, golden: bool | None = None, sun_elev: float | No
     if shape:
         finds.append(shape)
     if 45 < m < 110:
-        finds.append("Vibrant colour")
+        finds.append("Vibrant color")
     finds += colour_finds(a)
     if sunset(a, bool(golden)):
         finds.append("Sunset")
@@ -467,6 +520,9 @@ def grade(a: np.ndarray, point, golden: bool | None = None, sun_elev: float | No
         people_checks(people, gr, finds)
     elif "Leading lines" not in finds and gr.technical > 80 and "fill" not in gr.problems:
         gr.problems.append("lines")
+    interest, dull = subject_interest(a, people)
+    finds += [f for f in interest if f not in finds]
+    gr.dull = dull
     gr.finds = finds
     gr.details["faces"] = len(people.faces) if people is not None else 0
     gr.details.update({"leading": round(ll, 3), "fill": round(fill, 3), "colourfulness": round(m, 1)})

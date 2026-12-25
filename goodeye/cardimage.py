@@ -43,7 +43,7 @@ _plate = lambda im, box: _strip(im, box)
 
 
 def render(photo_path, tier: str, score: int, before: int | None = None, icon_path: str | None = None,
-           width: int = 1080, back: str | None = None, parts=None, changes=None) -> Image.Image:
+           width: int = 1080, back: str | None = None, parts=None, changes=None, minus=None) -> Image.Image:
     from . import cardbacks
     k = width / 540
     W = width
@@ -54,7 +54,8 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     changes = [tuple(x) for x in (changes or [])][:3]          # what was wrong and what was fixed
     if len(parts) > 6:                                  # the hidden parts still count toward the total
         parts = parts[:5] + [(sum(p for p, _ in parts[5:]), f"from {len(parts) - 5} more")]
-    H = int(phh + max(220 * k, 150 * k + (52 + 6 + 34 * len(parts)) * k) + (44 * len(changes) + 30) * k)
+    nr = len(parts) + len(minus or [])
+    H = int(phh + max(220 * k, 150 * k + (52 + 6 + 34 * nr) * k) + (44 * len(changes) + 30) * k)
     im = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(im)
     # silver edge
@@ -88,7 +89,8 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     py = int(100 * k)
     im.paste(ph, (int(x), py))                          # the photo sits straight on the card
     r = 58 * k; cx = x + r
-    cy = py + phh + max(86 * k, 34 * k + (52 + 6 + 34 * len(parts)) * k / 2)
+    nrows = len(parts) + len(minus or [])
+    cy = py + phh + max(86 * k, 34 * k + (52 + 6 + 34 * nrows) * k / 2)
     if elite:                                         # a glowing aura round the score, under the text; Masterpiece's is the strongest
         from PIL import ImageFilter
         glow = Image.new("RGBA", im.size, (0, 0, 0, 0)); gd = ImageDraw.Draw(glow)
@@ -107,7 +109,9 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
         head = f"BONUS +{total}"; hw = d.textlength(head, font=hf)
         def label(n):
             n = str(n).replace("good eye", "Good Eye"); return n[:1].upper() + n[1:]
-        nums = [f"+{p}" for p, _ in parts]; words = [label(n) for _, n in parts]
+        minus = [tuple(x) for x in (minus or [])]
+        nums = [f"+{p}" for p, _ in parts] + [f"\u2212{p}" for p, _ in minus]
+        words = [label(n) for _, n in parts] + [label(n) for _, n in minus]
         num_w = max(d.textlength(t, font=pf) for t in nums); gap_w = 12 * k   # numbers right-aligned, then one gap
         bw = max([hw] + [num_w + gap_w + d.textlength(t, font=pf) for t in words])
         hh, gap, lh = 52 * k, 6 * k, 34 * k
@@ -122,14 +126,15 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
             _strip(im, [x0 - 10 * k, y, x0 + num_w + gap_w + d.textlength(wt, font=pf) + 6 * k, y + lh - 3 * k],
                    205, int(30 * k))
             d = ImageDraw.Draw(im)
-            d.text((x0 + num_w, y + (lh - 3 * k) / 2), nt, font=pf, fill=(184, 255, 208), anchor="rm")
-            d.text((x0 + num_w + gap_w, y + (lh - 3 * k) / 2), wt, font=pf, fill=(184, 255, 208), anchor="lm")
+            colr = (255, 154, 154) if nt.startswith("\u2212") else (184, 255, 208)      # points off in red
+            d.text((x0 + num_w, y + (lh - 3 * k) / 2), nt, font=pf, fill=colr, anchor="rm")
+            d.text((x0 + num_w + gap_w, y + (lh - 3 * k) / 2), wt, font=pf, fill=colr, anchor="lm")
     d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(10, 9, 22), outline=col if not elite else (225, 220, 255),
               width=int(9 * k))
     d.text((cx, cy - 22 * k), "SCORE", font=_f("b", int(17 * k)), fill=(224, 222, 240), anchor="mm")
     d.text((cx, cy + 14 * k), str(score), font=_f("b", int(46 * k)), fill=TXT, anchor="mm")
     # what was wrong and what was fixed, on fading strips from the left edge
-    lf = _f("r", int(22 * k)); ly = cy + max(r, (52 + 6 + 34 * len(parts)) * k / 2) + 30 * k
+    lf = _f("r", int(22 * k)); ly = cy + max(r, (52 + 6 + 34 * nr) * k / 2) + 30 * k
     for what, why in changes:
         t = f"\u2022 {what}: {why}"; fs = 22
         while d.textlength(t, font=lf) > W - x - 40 * k and fs > 15:   # a long line gets a little smaller, never cut

@@ -119,6 +119,7 @@ class Rating:
     finds: list = field(default_factory=list)      # things that earned bonus points
     problems: list = field(default_factory=list)   # what held it back, worst first
     placement: str | None = None                   # golden, thirds or centre: the strong spot the subject is nearest
+    dull: str | None = None                        # screen, clutter or plain: little to look at, so points off
 
     # The score is out of 100: up to 60 points for how well the photo is taken (sharp focus, exposure,
     # clean detail, a level horizon, true colour), plus up to 40 for how you shot it. Those 40 are the
@@ -142,8 +143,20 @@ class Rating:
             place = (int(round(20 * frac)), "near a strong spot")
         comp = [place] + [(v, CARD_NAME[f]) for f, v in COMPOSITION_FINDS.items() if f in self.finds]
         found = set(self.finds) | ({"Golden hour light"} if self.golden_hour else set())
-        extra = [(v, CARD_NAME[f]) for f, v in EXTRA_FINDS.items() if f in found]
-        out = capped([p for p in comp if p[0] > 0], COMPOSITION_CAP) + capped(extra, EXTRA_CAP)
+        extra = [(v, CARD_NAME[f]) for f, v in EXTRA_FINDS.items() if f in found and f not in ("People", "Scenery")]
+        subject = [(v, CARD_NAME[f]) for f, v in EXTRA_FINDS.items() if f in found and f in ("People", "Scenery")]
+        out = capped([p for p in comp if p[0] > 0], COMPOSITION_CAP) + capped(extra, EXTRA_CAP) + \
+            capped(subject, 6)                     # people or scenery: what the photo is of
+        return sorted(out, key=lambda t: -t[0])
+
+    @property
+    def minus(self) -> list:
+        """(points, name) taken off, biggest first: blinks, cut-off faces, and little to look at."""
+        from .grading import DULL
+        names = {"blink": "eyes closed", "face cut": "face cut off", "face focus": "face out of focus"}
+        out = [(v, names[k]) for k, v in self.PENALTY.items() if k in self.problems]
+        if self.dull in DULL:
+            out.append((DULL[self.dull][1], DULL[self.dull][0]))
         return sorted(out, key=lambda t: -t[0])
 
     @property
@@ -159,7 +172,7 @@ class Rating:
                 "technical": tech, "color": col}
         out = {k: self.WEIGHTS[k] * max(0.0, min(100.0, v)) / 100 for k, v in vals.items()}
         out["bonus"] = float(self.bonus)
-        out["penalty"] = -float(sum(v for k, v in self.PENALTY.items() if k in self.problems))
+        out["penalty"] = -float(sum(p for p, _ in self.minus))
         return out
 
     @property
@@ -190,6 +203,7 @@ def rate(im: Image.Image, golden_hour: bool | None = None, sun_elevation: float 
         from .grading import grade
         g = grade(a, comp["point"], golden=golden_hour, sun_elev=sun_elevation, sharp=r.sharpness, people=people)
         r.technical, r.color, r.finds, r.problems = g.technical, g.color, g.finds, g.problems
+        r.dull = g.dull
         if r.on_golden_ratio:
             r.notes.append("Subject on the golden ratio")
         elif r.on_thirds:

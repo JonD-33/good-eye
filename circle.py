@@ -72,7 +72,7 @@ def label(n):
     return n[:1].upper() + n[1:]
 
 
-def bonus_block(parts, k=1, size=14.5):
+def bonus_block(parts, k=1, size=14.5, minus=None):
     """BONUS +N in darker green, a thin line exactly as wide as that text, and the parts under it in
     lighter green. The parts always add up to N."""
     total = sum(p for p, _ in parts)
@@ -87,18 +87,21 @@ def bonus_block(parts, k=1, size=14.5):
     rows = [fade_strip(head, k, alpha="E0", pad=ft.Padding.only(left=10 * k, top=lift + 1 * k, bottom=2 * k,
                                                                  right=22 * k))]
     rows.append(ft.Container(height=3 * k))
-    if len(parts) > 6:                         # keep the card tidy; the hidden parts still count
-        parts = parts[:5] + [(sum(p for p, _ in parts[5:]), f"from {len(parts) - 5} more")]
+    room = max(2, 6 - len(minus or []))        # keep the card tidy; the hidden parts still count
+    if len(parts) > room:
+        parts = parts[:room - 1] + [(sum(p for p, _ in parts[room - 1:]), f"from {len(parts) - room + 1} more")]
     # Two straight columns: the +numbers right-aligned on their last digit, one fixed gap, then the words,
     # so every line's first capital starts at the same spot.
-    num_w = (len(f"+{max(p for p, _ in parts)}") * 0.64 + 0.1) * size * k
-    def part_row(p, n):
-        return ft.Row([ft.Container(ft.Text(f"+{p}", size=size * k, weight=ft.FontWeight.BOLD, color="#B8FFD0",
+    minus = [tuple(x) for x in (minus or [])]
+    num_w = (max(len(f"+{p}") for p, _ in parts + minus) * 0.64 + 0.1) * size * k
+    def part_row(p, n, sign="+", colour="#B8FFD0"):
+        return ft.Row([ft.Container(ft.Text(f"{sign}{p}", size=size * k, weight=ft.FontWeight.BOLD, color=colour,
                                             text_align=ft.TextAlign.RIGHT, no_wrap=True),
                                     width=num_w, alignment=ft.Alignment(1, 0)),
-                       ft.Text(label(n), size=size * k, weight=ft.FontWeight.BOLD, color="#B8FFD0", no_wrap=True)],
+                       ft.Text(label(n), size=size * k, weight=ft.FontWeight.BOLD, color=colour, no_wrap=True)],
                       spacing=0.45 * size * k, tight=True)
     rows += [fade_strip(part_row(p, n), k) for p, n in parts]
+    rows += [fade_strip(part_row(p, n, "\u2212", "#FF9A9A"), k) for p, n in minus]    # points off, in red
     return ft.Column(rows, spacing=1 * k, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START)
 
 
@@ -162,6 +165,9 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
                              ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=16 * k) for _ in range(c.stars)],
                                     spacing=0)], spacing=8 * k, tight=True), k, alpha="FF", fade=56,
                      pad=ft.Padding.only(left=20 * k, top=6 * k, bottom=6 * k, right=56 * k))
+    else:                                        # rarities off: no tier, so a plain "Your photo" label
+        head = strip(ft.Text("Your photo", color="#C8CCDA", size=14 * k, no_wrap=True), k, alpha="FF",
+                     pad=ft.Padding.only(left=20 * k, top=6 * k, bottom=6 * k, right=40 * k))
     if getattr(c, "burst_size", 1) > 1:          # near-same shots: the best one says so
         best = c.best_of_burst
         badge = ft.Container(ft.Text(f"Best of {c.burst_size}" if best else f"1 of {c.burst_size} alike",
@@ -169,10 +175,6 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
                              bgcolor="#FFC440" if best else "#262A3A",
                              padding=ft.Padding.symmetric(vertical=2 * k, horizontal=7 * k))
         head = ft.Row([head, badge], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
-    else:
-        head = strip(ft.Text(c.source.name, color="#C8CCDA", size=14 * k, no_wrap=True,
-                             overflow=ft.TextOverflow.ELLIPSIS), k, alpha="FF",
-                     pad=ft.Padding.only(left=20 * k, top=6 * k, bottom=6 * k, right=40 * k))
     if getattr(c, "kept", False):                  # saved cards say so, top right
         head = ft.Row([head, kept_badge(k)], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
     tier = c.tier if st.rarities else ""
@@ -196,7 +198,7 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
                                          bgcolor="#0A0916", border_radius=ring, alignment=ft.Alignment(0, 0)),
                             width=ring, height=ring, border_radius=ring, padding=6 * k)
     parts = [tuple(x) for x in (getattr(c, "parts", None) or [])]
-    right = ft.Container(bonus_block(parts, k) if parts else None, expand=True,
+    right = ft.Container(bonus_block(parts, k, minus=getattr(c, "minus", None)) if parts else None, expand=True,
                          alignment=ft.Alignment(0, 0))             # centred between the ring and the card's right edge
     score = ft.Row([score_ring, right], alignment=ft.MainAxisAlignment.START, spacing=0,
                    vertical_alignment=ft.CrossAxisAlignment.CENTER)
@@ -225,7 +227,7 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
                  for f in c.finds]
         extra.append(strip(ft.Column([ft.Text("What scored well", color=TXT, size=13, weight=ft.FontWeight.W_600),
                                       ft.Row(chips, wrap=True, spacing=6, run_spacing=6)], spacing=6),
-                           k, ft.Padding.all(8)))
+                           k, pad=ft.Padding.all(8)))
     tips = getattr(c, "tips", None) or ([c.tip] if getattr(c, "tip", None) else [])
     if big and st.shooting_tips and tips:
         extra.append(ft.Container(ft.Column([ft.Text("How to make it even better", color=TXT, size=13,
@@ -304,6 +306,7 @@ class CardCircle:
             ft.Text("You have a Good Eye", size=24, weight=ft.FontWeight.BOLD, color=TXT,
                     text_align=ft.TextAlign.CENTER),
             ft.Text(f"Here {'are' if self.n != 1 else 'is'} your {self.n} polished photo{'s' if self.n != 1 else ''}", color=SUB, text_align=ft.TextAlign.CENTER),
+            ft.Container(height=8),
             ft.GestureDetector(content=self.stack, on_horizontal_drag_end=self.swipe),
             self.dots,
             ft.Text("Swipe to turn the circle", color=TXT, weight=ft.FontWeight.W_600, text_align=ft.TextAlign.CENTER),
@@ -329,7 +332,7 @@ class CardCircle:
             if self.n == 1:
                 x, y, sc, squash, z = self.cx, self.cy, 1, 1, 1
             box.left = x - self.cw / 2; box.top = y - self.ch / 2
-            box.scale = ft.Scale(scale_x=sc * squash, scale_y=sc)
+            box.scale = sc                       # one even scale: back cards smaller, front card full size
             facing = z > -0.05
             box.content.controls[0] = self.faces[i] if facing else self.backs[i]
             self.dims[i].opacity = 0 if z > 0.97 else min(0.85 if facing else 0.3, 0.6 * max(0, 1 - z) ** 0.7)
