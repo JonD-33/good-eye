@@ -4,7 +4,7 @@ import asyncio
 import os
 import flet as ft
 from goodeye import session, filters, rarity, polish, collection
-from circle import CardCircle, tier_name, silver_frame, preview_of, card_bg, plate
+from circle import CardCircle, tier_name, silver_frame, preview_of, card_bg, strip
 from goodeye import cardbacks
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
@@ -712,13 +712,14 @@ async def main(page: ft.Page):
             """A small copy of the approved card: square corners, bold silver frame, the card back picked in
             Settings (indigo by default), the tier colour only on the name."""
             t = c["tier"]; col = TIER_COLOR[t]; k = 0.4
-            head = plate(ft.Row([tier_name(t, col, 10),
+            head = strip(ft.Row([tier_name(t, col, 10),
                                  ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=8) for _ in range(rarity.STARS[t])],
-                                        spacing=0)], spacing=3, tight=True), pad=ft.Padding.symmetric(vertical=1, horizontal=4))
+                                        spacing=0)], spacing=3, tight=True), alpha="FF",
+                         pad=ft.Padding.only(left=4, top=1, bottom=1, right=18))
             photo = ft.Container(image=ft.DecorationImage(src=preview_of(c["path"]), fit=ft.BoxFit.COVER), expand=True)
             face = ft.Container(ft.Column([head, photo,
-                                           plate(ft.Text(str(c["score"]), color=TXT, size=14, weight=ft.FontWeight.BOLD),
-                                                 pad=ft.Padding.symmetric(vertical=0, horizontal=5))],
+                                           strip(ft.Text(str(c["score"]), color=TXT, size=14, weight=ft.FontWeight.BOLD),
+                                                 pad=ft.Padding.only(left=5, right=16))],
                                           spacing=4), padding=6, expand=True, **card_bg(store.settings.card_back))
             box = silver_frame(face, None, None, edge=4)
             box.expand = True

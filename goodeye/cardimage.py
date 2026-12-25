@@ -27,13 +27,19 @@ def _star(d, cx, cy, r, fill):
     d.polygon(pts, fill=fill)
 
 
-def _plate(im, box):
-    """A dark plate hugging the text, so it reads on every card back."""
-    from . import cardbacks
-    p = Image.new("RGBA", im.size, (0, 0, 0, 0)); pd = ImageDraw.Draw(p)
-    pd.rectangle(box, fill=cardbacks.PLATE, outline=(255, 255, 255, 40), width=2)
-    base = im.convert("RGBA"); base.alpha_composite(p)
-    im.paste(base.convert("RGB"))
+def _strip(im, box, alpha=208, fade=60):
+    """A black strip behind text, solid at the left and fading out over `fade` px past box's right end."""
+    import numpy as np
+    x0, y0, x1, y1 = [int(v) for v in box]
+    W = im.size[0]
+    xs = np.arange(W)
+    a = np.where(xs < x0, 0.0, np.clip((x1 + fade - xs) / max(1, fade), 0, 1)) ** 1.6
+    row = (a * alpha).astype("uint8")
+    m = Image.fromarray(np.tile(row, (y1 - y0, 1)))
+    im.paste(Image.new("RGB", (W, y1 - y0), (0, 0, 0)), (0, y0), m)
+
+
+_plate = lambda im, box: _strip(im, box)
 
 
 def render(photo_path, tier: str, score: int, before: int | None = None, icon_path: str | None = None,
@@ -63,7 +69,7 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     x, y = 46 * k, 40 * k
     f = _f("b", int(40 * k))
     tw = d.textlength(tier.upper(), font=f); n = STARS.get(tier, 1)
-    _plate(im, [x - 12 * k, y - 6 * k, x + tw + 30 * k + (n - 1) * 34 * k + 26 * k, y + 54 * k])
+    _strip(im, [16 * k, y - 8 * k, x + tw + 30 * k + (n - 1) * 34 * k + 20 * k, y + 56 * k], 255, int(90 * k))
     d = ImageDraw.Draw(im)
     d.text((x, y), tier.upper(), font=f, fill=(255, 255, 255) if elite else col,
            stroke_width=int(3 * k) if elite else 0, stroke_fill=(0, 0, 0))
@@ -73,23 +79,22 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     py = int(100 * k)
     im.paste(ph, (int(x), py))                          # the photo sits straight on the card
     cy = py + phh + 86 * k; r = 58 * k; cx = x + r
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(16, 13, 40), outline=col if not elite else (225, 220, 255),
+    gtxt = f"+{score - before} from {before}" if before is not None and score > before else ""
+    if gtxt:                                          # the gain strip starts clear of the ring, which sits on top
+        gw = d.textlength(gtxt, font=_f("b", int(24 * k)))
+        _strip(im, [cx + r + 10 * k, cy - 26 * k, cx + r + 30 * k + gw, cy + 26 * k], 208, int(60 * k))
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(10, 9, 22), outline=col if not elite else (225, 220, 255),
               width=int(9 * k))
-    d.text((cx, cy), str(score), font=_f("b", int(50 * k)), fill=TXT, anchor="mm")
-    _plate(im, [cx + r + 12 * k, cy - 44 * k, cx + r + 12 * k + 210 * k, cy + 52 * k])
-    d = ImageDraw.Draw(im)
-    d.text((cx + r + 26 * k, cy - 22 * k), "score", font=_f("r", int(22 * k)), fill=(190, 186, 225), anchor="lm")
-    if before is not None and score > before:
-        g = f"+{score - before} from {before}"; gw = d.textlength(g, font=_f("r", int(20 * k)))
-        bx = cx + r + 22 * k
-        d.rectangle([bx, cy + 2 * k, bx + gw + 28 * k, cy + 40 * k], fill=(22, 70, 46))
-        d.text((bx + 14 * k, cy + 21 * k), g, font=_f("r", int(20 * k)), fill=(90, 220, 140), anchor="lm")
+    d.text((cx, cy - 22 * k), "SCORE", font=_f("b", int(17 * k)), fill=(224, 222, 240), anchor="mm")
+    d.text((cx, cy + 14 * k), str(score), font=_f("b", int(46 * k)), fill=TXT, anchor="mm")
+    if gtxt:
+        d.text((cx + r + 22 * k, cy), gtxt, font=_f("b", int(24 * k)), fill=(90, 220, 140), anchor="lm")
     # Made with Good Eye
     my = H - 52 * k
     mark = "Made with Good Eye"
     mw = d.textlength(mark, font=_f("r", int(20 * k)))
     mx = W - 46 * k - mw
-    _plate(im, [mx - (50 if icon_path else 10) * k, my - 22 * k, mx + mw + 12 * k, my + 22 * k])
+    _strip(im, [mx - (50 if icon_path else 10) * k, my - 22 * k, mx + mw + 4 * k, my + 22 * k], 208, int(14 * k))
     d = ImageDraw.Draw(im)
     if icon_path and os.path.exists(icon_path):
         ic = Image.open(icon_path).convert("RGBA").resize((int(30 * k), int(30 * k)), Image.LANCZOS)

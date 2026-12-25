@@ -46,10 +46,19 @@ def card_bg(name=None):
 CARD_BG = card_bg()["gradient"]
 
 
+def strip(content, k=1, alpha="D0", fade=40, pad=None):
+    """A black strip behind card text that fades out to the right, so text reads on every card back.
+    It starts solid at the left; the header uses it pitch black."""
+    return ft.Container(content, gradient=ft.LinearGradient(
+                            begin=ft.Alignment(-1, 0), end=ft.Alignment(1, 0),
+                            colors=[f"#{alpha}000000", f"#{alpha}000000", "#00000000"], stops=[0.0, 0.72, 1.0]),
+                        padding=pad if pad is not None else ft.Padding.only(left=8 * k, top=3 * k, bottom=3 * k,
+                                                                             right=fade * k))
+
+
 def plate(content, k=1, pad=None):
-    """A dark plate that hugs card text so it stays readable on light, dark and clear backs."""
-    return ft.Container(content, bgcolor=PLATE, border=ft.Border.all(1, "#28FFFFFF"),
-                        padding=pad if pad is not None else ft.Padding.symmetric(vertical=3 * k, horizontal=7 * k))
+    """Older name for strip()."""
+    return strip(content, k, pad=pad)
 SILVER = ["#8E929E", "#F4F5F8", "#A9ADB8", "#FFFFFF", "#7D818C", "#D9DCE3"]
 SPEED = 450   # ms for one turn
 PEARL = ["#FFFFFF", "#FFC4E4", "#C4FFE8", "#D6C6FF", "#BEEAFF", "#FFFFFF"]     # Diamond shimmer
@@ -101,9 +110,10 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
     k = width / 320
     color = tier_color.get(c.tier, SUB) if st.rarities else SUB
     if st.rarities:
-        head = plate(ft.Row([tier_name(c.tier, color, 21 * k),
+        head = strip(ft.Row([tier_name(c.tier, color, 21 * k),
                              ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=16 * k) for _ in range(c.stars)],
-                                    spacing=0)], spacing=8 * k, tight=True), k)
+                                    spacing=0)], spacing=8 * k, tight=True), k, alpha="FF", fade=56,
+                     pad=ft.Padding.only(left=20 * k, top=6 * k, bottom=6 * k, right=56 * k))
     if getattr(c, "burst_size", 1) > 1:          # near-same shots: the best one says so
         best = c.best_of_burst
         badge = ft.Container(ft.Text(f"Best of {c.burst_size}" if best else f"1 of {c.burst_size} alike",
@@ -112,8 +122,9 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
                              padding=ft.Padding.symmetric(vertical=2 * k, horizontal=7 * k))
         head = ft.Row([head, badge], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
     else:
-        head = plate(ft.Text(c.source.name, color="#C8CCDA", size=14 * k, no_wrap=True,
-                             overflow=ft.TextOverflow.ELLIPSIS), k)
+        head = strip(ft.Text(c.source.name, color="#C8CCDA", size=14 * k, no_wrap=True,
+                             overflow=ft.TextOverflow.ELLIPSIS), k, alpha="FF",
+                     pad=ft.Padding.only(left=20 * k, top=6 * k, bottom=6 * k, right=40 * k))
     if getattr(c, "kept", False):                  # saved cards say so, top right
         head = ft.Row([head, kept_badge(k)], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
     tier = c.tier if st.rarities else ""
@@ -127,25 +138,32 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
     photo = inner_photo                          # the photo sits straight on the card, no coloured outline
     ring = 84 * k                                # score in a ring of the tier colour, at the left
     score_ring = tier_frame(tier, color, k,
-                            ft.Container(ft.Text(str(c.after), size=36 * k, weight=ft.FontWeight.BOLD, color=TXT),
-                                         bgcolor="#100D28", border_radius=ring, alignment=ft.Alignment(0, 0)),
+                            ft.Container(ft.Column([ft.Text("SCORE", size=12 * k, weight=ft.FontWeight.BOLD,
+                                                            color="#E0DEF0"),
+                                                    ft.Text(str(c.after), size=30 * k, weight=ft.FontWeight.BOLD,
+                                                            color=TXT)],
+                                                   spacing=-4 * k, tight=True,
+                                                   horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                                                   alignment=ft.MainAxisAlignment.CENTER),
+                                         bgcolor="#0A0916", border_radius=ring, alignment=ft.Alignment(0, 0)),
                             width=ring, height=ring, border_radius=ring, padding=6 * k)
     score = ft.Row([score_ring,
-                    plate(ft.Column([ft.Text("score", color="#C8C6E4", size=14 * k),
-                                     ft.Container(ft.Text(f"+{c.after - c.before} from {c.before}", color="#5ADC8C",
-                                                          size=13 * k),
-                                                  bgcolor="#16462E",
-                                                  padding=ft.Padding.symmetric(vertical=4 * k, horizontal=10 * k))],
-                                    spacing=4 * k, tight=True), k, ft.Padding.all(8 * k))],
-                   alignment=ft.MainAxisAlignment.START, spacing=14 * k)
+                    strip(ft.Text(f"+{c.after - c.before} from {c.before}", color="#5ADC8C", size=15 * k,
+                                  weight=ft.FontWeight.W_500), k, fade=34,
+                          pad=ft.Padding.only(left=10 * k, top=6 * k, bottom=6 * k, right=34 * k))],
+                   alignment=ft.MainAxisAlignment.START, spacing=6 * k,
+                   vertical_alignment=ft.CrossAxisAlignment.CENTER)          # the strip starts clear of the ring
     tip_on = st.shooting_tips and getattr(c, "tip", None)
     keep = 4 if big else (1 if tip_on else 2)
-    lines = [plate(ft.Text(f"• {what}: {why}", color=TXT, size=12.5 * k, no_wrap=not big,
-                           overflow=None if big else ft.TextOverflow.ELLIPSIS), k) for what, why in c.changes[:keep]]
+    line_pad = ft.Padding.only(left=20 * k, top=3 * k, bottom=3 * k, right=40 * k)
+    lines = [strip(ft.Text(f"• {what}: {why}", color=TXT, size=12.5 * k, no_wrap=not big,
+                           overflow=None if big else ft.TextOverflow.ELLIPSIS), k, pad=line_pad)
+             for what, why in c.changes[:keep]]
     if tip_on and not big:                      # one line of the tip on the card; the full tip opens with it
-        lines.append(plate(ft.Row([ft.Icon(ft.Icons.LIGHTBULB, color="#FFC440", size=14 * k),
+        lines.append(strip(ft.Row([ft.Icon(ft.Icons.LIGHTBULB, color="#FFC440", size=14 * k),
                                    ft.Text(c.tip, color="#FFD98A", size=12 * k, no_wrap=True,
-                                           overflow=ft.TextOverflow.ELLIPSIS, expand=True)], spacing=4 * k), k))
+                                           overflow=ft.TextOverflow.ELLIPSIS, expand=True)], spacing=4 * k), k,
+                           pad=line_pad))
     extra = []
     if big and getattr(c, "golden_hour", None):
         extra.append(ft.Container(ft.Text("Golden hour", color="#FFC440", size=13, weight=ft.FontWeight.W_600),
@@ -155,7 +173,7 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
         chips = [ft.Container(ft.Text(f + (f"  +{BONUS[f]}" if f in BONUS else ""), size=12, color="#C8F5DA"),
                               bgcolor="#173527", padding=ft.Padding.symmetric(vertical=3, horizontal=8))
                  for f in c.finds]
-        extra.append(plate(ft.Column([ft.Text("What scored well", color=TXT, size=13, weight=ft.FontWeight.W_600),
+        extra.append(strip(ft.Column([ft.Text("What scored well", color=TXT, size=13, weight=ft.FontWeight.W_600),
                                       ft.Row(chips, wrap=True, spacing=6, run_spacing=6)], spacing=6),
                            k, ft.Padding.all(8)))
     tips = getattr(c, "tips", None) or ([c.tip] if getattr(c, "tip", None) else [])
@@ -167,8 +185,11 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
                                                       vertical_alignment=ft.CrossAxisAlignment.START)
                                                for t in tips[:3]]], spacing=6),
                                   bgcolor="#222434", padding=10))
-    inner = ft.Container(ft.Column([head, photo, score, *lines, *extra], spacing=8 * k, tight=True),
-                         padding=14 * k, **card_bg(getattr(st, "card_back", None)))
+    pad = lambda x: ft.Container(x, padding=ft.Padding.only(left=14 * k))   # the strips reach the card's left edge
+    inner = ft.Container(ft.Column([head, pad(photo), pad(score), *lines, *[pad(x) for x in extra]],
+                                   spacing=8 * k, tight=True),
+                         padding=ft.Padding.only(top=14 * k, bottom=14 * k, right=14 * k),
+                         **card_bg(getattr(st, "card_back", None)))
     return inner
 
 
