@@ -57,6 +57,7 @@ def tap(text, pick="first", exact=False):
         results.append(f"could not find: {text}")
         return False
     b = max(boxes, key=lambda r: r[2] * r[3]) if pick == "largest" else boxes[0]
+    results.append(f"tap {text!r} at {[round(v) for v in b]} of {len(boxes)}")
     click_at(b[0] + b[2] / 2, b[1] + b[3] / 2)
     return True
 

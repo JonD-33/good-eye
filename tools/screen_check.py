@@ -28,5 +28,28 @@ def preview_bytes(path):
 circle.preview_of = preview_bytes
 main.preview_of = preview_bytes
 
+import logging
+logging.basicConfig(level=logging.WARNING)
+_tb_init = ft.TextButton.__init__
+
+
+def _tb(self, *a, **kw):
+    """Logs every text-button press, so the check shows whether a press reached the app."""
+    fn = kw.get("on_click")
+    if fn:
+        label = a[0] if a else kw.get("content")
+        def wrapped(e, fn=fn, label=label):
+            print("pressed:", label, flush=True)
+            try:
+                return fn(e)
+            except Exception as ex:
+                import traceback; traceback.print_exc()
+                raise
+        kw["on_click"] = wrapped
+    _tb_init(self, *a, **kw)
+
+
+ft.TextButton.__init__ = _tb
+
 if __name__ == "__main__":
     ft.run(main.main, view=ft.AppView.WEB_BROWSER, port=8550, assets_dir="assets")
