@@ -363,9 +363,10 @@ class CardCircle:
                                animate=anim(TURN), animate_position=anim(TURN), animate_opacity=anim(TURN),
                                on_click=lambda e, i=i: self.tap(i), on_long_press=lambda e, i=i: self.hold(i))
             self.faces.append(face); self.backs.append(back); self.dims.append(dim); self.boxes.append(box)
-        # card backs that fill the top of the ring when a batch has fewer than 7 photos (not tappable)
+        # a batch under 7 fills the rest of the ring with card backs; they sit on the ring and turn with it
+        self.M = max(self.n, self.slots)
         self.extra = []
-        for k in range(2):
+        for k in range(self.M - self.n):
             dim = ft.Container(bgcolor="#080812", opacity=0.3, left=0, top=0, right=0, bottom=0)
             self.extra.append(ft.Container(
                 ft.Stack([ft.Image(src="card_back.png", fit=ft.BoxFit.FILL, left=0, top=0, right=0, bottom=0), dim]),
@@ -426,35 +427,27 @@ class CardCircle:
         box.opacity = 0 if hidden else 1
         return z
 
-    def offset(self, i, pos=None):
-        """How many slots card i sits from the front, from -n/2 up (fractional while the ring turns in)."""
+    def offset(self, k, pos=None):
+        """How many slots ring member k (a card, or one of the backs that fill a small ring) sits from the front."""
         p = self.pos if pos is None else pos
-        return (i - p + self.n // 2) % self.n - self.n // 2
+        return (k - p + self.M // 2) % self.M - self.M // 2
 
-    def layout(self):
-        order, used = [], set()
-        for i, box in enumerate(self.boxes):
-            d = self.offset(i)
+    def layout(self, pos=None):
+        order = []
+        members = self.boxes + self.extra
+        for k, box in enumerate(members):
+            d = self.offset(k, pos)
             hidden = abs(d) > self.slots // 2 + 0.01          # a batch over 7: the rest wait out of sight
             dd = max(-3.5, min(3.5, d)) if hidden else d
-            old = getattr(box, "_d", None)
-            wrap = old is not None and abs(dd - old) > 1.5     # jumped to the other side: no sliding across
-            for prop in ("animate", "animate_position"):
-                setattr(box, prop, None if wrap else self.anim(TURN))
-            box._d = dd
             z = self.place(dd, box, hidden)
-            used.add(round(d))
-            facing = z > -0.05
-            self.faces[i].opacity = 1 if facing else 0
-            self.backs[i].opacity = 0 if facing else 1
-            self.dims[i].opacity = 0 if z > 0.97 else min(0.85 if facing else 0.3, 0.6 * max(0, 1 - z) ** 0.7)
+            if k < self.n:
+                facing = z > -0.05
+                self.faces[k].opacity = 1 if facing else 0
+                self.backs[k].opacity = 0 if facing else 1
+                self.dims[k].opacity = 0 if z > 0.97 else min(0.85 if facing else 0.3, 0.6 * max(0, 1 - z) ** 0.7)
+            else:
+                box.content.controls[1].opacity = min(0.3, 0.6 * max(0, 1 - z) ** 0.7)
             order.append((z, box))
-        free = [d for d in (-3, 3) if d not in used]           # fill the two back places when the batch is small
-        for box, d in zip(self.extra, free):
-            z = self.place(d, box); box.visible = True
-            order.append((z - 0.001, box))
-        for box in self.extra[len(free):]:
-            box.visible = False
         order.sort(key=lambda t: t[0])
         self.stack.controls = ([self.glow, self.track] + self.trail + [b for _, b in order]
                                + [self.gleam, self.sparkles, self.dust])
@@ -483,7 +476,7 @@ class CardCircle:
             im._z = z2
 
     def front(self):
-        return round(self.pos) % self.n
+        return round(self.pos) % self.M % self.n
 
     def hold(self, i):
         try:
@@ -527,16 +520,31 @@ class CardCircle:
             pass
 
     # ---------- moving ----------
-    def turn(self, d):
+    def slots_to(self, target, d):
+        """How many ring slots to turn so card `target` comes to the front, going in direction d (+1 or -1)."""
+        f = round(self.pos) % self.M
+        return (target - f) % self.M if d > 0 else -((f - target) % self.M)
+
+    def turn(self, d, target=None):
+        """Turns the whole ring, card backs included, until the next card (or `target`) is in front."""
         if self.n < 2:
             return
-        self.pos = round(self.pos) + d
-        self.layout()
+        if target is None:
+            target = (self.front() + (1 if d > 0 else -1)) % self.n
+        steps = self.slots_to(target, d)
+        start = round(self.pos)
+        self.pos = start + steps
         self.place_trail()
         self.track.opacity = 1
         for im in self.trail:
             im.opacity = 1 if im._z > -0.3 else 0.45
         self.gleam.opacity = 0; self.sparkles.opacity = 0
+        if abs(steps) > 1:
+            try:                                       # a small batch spins past its card backs, one slot at a time
+                self.page.run_task(self._spin, start, steps); return
+            except Exception:
+                pass
+        self.layout()
         try:
             self.page.update()
         except Exception:
@@ -545,6 +553,23 @@ class CardCircle:
             self.page.run_task(self._fade_trail)
         except Exception:
             pass
+
+    async def _spin(self, start, steps):
+        step = 1 if steps > 0 else -1
+        ms = 110
+        members = self.boxes + self.extra
+        for b in members:
+            b.animate = b.animate_position = ft.Animation(ms, ft.AnimationCurve.LINEAR)
+        for j in range(1, abs(steps) + 1):
+            self.layout(start + step * j)
+            try:
+                self.page.update()
+            except Exception:
+                return
+            await asyncio.sleep(ms / 1000)
+        for b in members:
+            b.animate = b.animate_position = self.anim(TURN)
+        await self._fade_trail()
 
     async def _fade_trail(self):
         await asyncio.sleep(TURN / 1000)
@@ -586,8 +611,8 @@ class CardCircle:
         f = self.front()
         if i == f:
             self.open_card(i); return
-        d = (i - f) % self.n
-        self.turn(d if d <= self.n // 2 else d - self.n)
+        fwd, back = self.slots_to(i, 1), self.slots_to(i, -1)   # the shorter way round
+        self.turn(1 if fwd <= -back else -1, target=i)
 
     # ---------- full screen card, then full screen photo ----------
     def open_card(self, i):
@@ -628,8 +653,6 @@ class CardCircle:
             return
         await asyncio.sleep(0.12)
         self.spread, self.pos = 1.0, 0.0
-        for b in self.boxes + self.extra:
-            b._d = None
         self.layout()
         for b in self.boxes + self.extra:
             b.animate = b.animate_position = ft.Animation(1200, ft.AnimationCurve.EASE_OUT_CUBIC)

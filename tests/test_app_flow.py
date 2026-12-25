@@ -268,3 +268,26 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
         page.dialogs[-1].actions[1].on_click(None)                           # Yes, delete
         assert page.controls[0].content.content is home
     asyncio.run(go())
+
+
+def test_small_ring_turns_with_its_card_backs():
+    """With 2 photos the ring still has 7 places; the card backs sit on it and move when it turns."""
+    import types as t
+    from circle import CardCircle
+    from goodeye.collection import Settings
+    for n in (2, 10):
+        cards = [t.SimpleNamespace(tier="Sapphire", stars=2, output=f"x{i}.jpg", source=t.SimpleNamespace(name=f"x{i}.jpg"),
+                                   after=80, before=60, changes=[], golden_hour=None, tip=None) for i in range(n)]
+        circ = CardCircle(FakePage(), cards, Settings(), {"Sapphire": "#5055EB"}, lambda p: None, lambda: None, width=380)
+        members = circ.boxes + circ.extra
+        assert len(members) == max(n, 7)
+        before = [(round(b.left, 1), round(b.top, 1)) for b in members]
+        circ.turn(1); circ.layout()
+        after = [(round(b.left, 1), round(b.top, 1)) for b in members]
+        assert circ.front() == 1
+        moved = [k for k in range(len(members)) if before[k] != after[k]]
+        assert len(moved) >= 7                             # every card and back on show moved round the ring
+        # the two backs at the top sit mirror-image left and right of the middle
+        z = sorted(members, key=lambda b: b.top)[:2]
+        mid = [b.left + b.width / 2 for b in z]
+        assert abs((mid[0] - circ.cx) + (mid[1] - circ.cx)) < 1

@@ -445,8 +445,20 @@ async def main(page: ft.Page):
             working_text.value = f"{i} of {n}"
 
         async def glide():
-            """The ring follows the real progress, easing smoothly instead of jumping a step per photo."""
-            while prog_state["run"]:
+            """The ring follows the real progress, easing smoothly instead of jumping a step per photo. When the
+            photos are done, it always finishes its clockwise lap round the puck, quickly, before the next screen."""
+            while True:
+                if not prog_state["run"]:
+                    v = ring.value or 0
+                    if v >= 0.999:
+                        break
+                    ring.value = min(1.0, v + max(0.06, (1 - v) * 0.35))   # a quick finish, about a quarter second
+                    try:
+                        page.update()
+                    except Exception:
+                        return
+                    await asyncio.sleep(1 / 60)
+                    continue
                 n, done = prog_state["n"], prog_state["done"]
                 inside = min(1.0, (loop.time() - prog_state["since"]) / SECS_PER_PHOTO) * 0.85 if done < n else 0
                 goal = min(1.0, (done + inside) / n)

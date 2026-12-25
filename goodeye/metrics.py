@@ -86,6 +86,18 @@ def subject_point(a: np.ndarray) -> tuple[float, float]:
     return float((xs * w).sum() / tot / wd), float((ys * w).sum() / tot / h)
 
 
+def subject_strength(im: Image.Image) -> float:
+    """0 to 1: how much there is to compose with. The picture is smoothed so fine texture (a wall, carpet,
+    grain) falls away, then the strong edges left are counted: a plain wall, sky, floor or a blurred shot
+    has almost none, so its framing earns no points. 1 means a clear subject."""
+    from PIL import ImageFilter
+    s = im.copy(); s.thumbnail((256, 256))
+    g = np.asarray(s.convert("L").filter(ImageFilter.GaussianBlur(2)), dtype=np.float32)
+    gy, gx = np.gradient(g)
+    dens = float((np.hypot(gx, gy) > 6).mean())
+    return float(np.clip((dens - 0.015) / 0.02, 0, 1))
+
+
 def _closest(p, lines):
     return min(abs(p - l) for l in lines)
 
@@ -120,6 +132,7 @@ class Rating:
     problems: list = field(default_factory=list)   # what held it back, worst first
     placement: str | None = None                   # golden, thirds or centre: the strong spot the subject is nearest
     dull: str | None = None                        # screen, clutter or plain: framing earns half, never points off
+    subject: float = 1.0                           # 0 to 1, how much there is to compose with (subject_strength)
 
     # The score is out of 100: up to 60 points for how well the photo is taken (sharp focus, exposure,
     # clean detail, a level horizon, true colour), plus up to 40 for how you shot it. Those 40 are the
@@ -143,8 +156,13 @@ class Rating:
             place = (int(round(20 * frac)), "near a strong spot")
         if self.dull:                              # a plain scene: framing earns half (fewer points, never points off)
             place = (int(round(place[0] * 0.5)), place[1])
-        comp = [place] + [(v, CARD_NAME[f]) for f, v in COMPOSITION_FINDS.items() if f in self.finds]
+        # framing points only when there's a real subject at that spot; nothing to compose with earns none
+        place = (int(round(place[0] * self.subject)), place[1])
+        comp = [place] + ([(v, CARD_NAME[f]) for f, v in COMPOSITION_FINDS.items() if f in self.finds]
+                          if self.subject >= 0.5 else [])
         found = set(self.finds) | ({"Golden hour light"} if self.golden_hour else set())
+        if self.subject < 0.5:                     # little or nothing to look at: not scenery, a sunset or a backlit subject
+            found -= {"Scenery", "Sunset", "Rainbow", "Full moon", "Backlight", "Side light"}
         extra = [(v, CARD_NAME[f]) for f, v in EXTRA_FINDS.items() if f in found and f not in ("People", "Scenery")]
         subject = [(v, CARD_NAME[f]) for f, v in EXTRA_FINDS.items() if f in found and f in ("People", "Scenery")]
         out = capped([p for p in comp if p[0] > 0], COMPOSITION_CAP) + capped(extra, EXTRA_CAP) + \
@@ -194,6 +212,7 @@ def rate(im: Image.Image, golden_hour: bool | None = None, sun_elevation: float 
                composition=comp["score"], on_thirds=comp["on_thirds"],
                on_golden_ratio=comp["on_golden_ratio"], tilt=horizon_tilt(a), golden_hour=golden_hour)
     r.placement = comp["kind"]
+    r.subject = subject_strength(im)
     if golden_hour:
         r.light_bonus = 6.0
         r.notes.append("Golden hour light")

@@ -434,14 +434,23 @@ def rainbow(a):
         col = hh[:, x][ss[:, x] > 0.25]
         if len(col) < 12:
             continue
-        seq = []
+        runs = []                                   # (band, rows) of the bands down this column, in order
         for val in col:
             band = 0 if val < .06 or val > .95 else 1 if val < .19 else 2 if val < .45 else 3 if val < .7 else None
-            if band is not None and (not seq or seq[-1] != band):
-                seq.append(band)
-        txt = "".join(map(str, seq))
-        if "0123" in txt or "3210" in txt:
-            hits += 1
+            if band is None:
+                continue
+            if runs and runs[-1][0] == band:
+                runs[-1][1] += 1
+            else:
+                runs.append([band, 1])
+        span_max = top * 0.25
+        for k in range(len(runs) - 3):              # four bands right next to each other, each a few rows thick
+            four = runs[k:k + 4]
+            bands = [b for b, _ in four]
+            if bands in ([0, 1, 2, 3], [3, 2, 1, 0]) and all(n >= 2 for _, n in four) \
+                    and sum(n for _, n in four) <= span_max:
+                hits += 1
+                break
     return hits >= max(6, len(cols) // 5)
 
 
