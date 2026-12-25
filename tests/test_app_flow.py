@@ -103,7 +103,8 @@ def test_circle_holds_the_whole_batch():
                  for i in range(n)]
         circ = CardCircle(FakePage(), cards, Settings(), {"Sapphire": "#5055EB"}, lambda p: None, lambda: None, width=400)
         assert len(circ.boxes) == n and len(circ.dots.controls) == n
-        assert all(b.visible is not False and b.opacity in (None, 1) for b in circ.boxes)
+        shown = [b for b in circ.boxes if b.visible is not False and b.opacity in (None, 1)]
+        assert len(shown) == min(n, 7)          # the ring shows 7 places; a bigger batch waits out of sight
         for _ in range(n + 1):
             circ.turn(1)
         assert circ.front() == (n + 1) % n
@@ -206,8 +207,10 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
     buf = io.BytesIO(); scene(sx=.33, sy=.33).save(buf, "JPEG"); shot = buf.getvalue()
 
     async def cams(self):
-        return [types.SimpleNamespace(lens_direction=fc.CameraLensDirection.BACK, name="back")]
-    async def init(self, *a, **k): return None
+        return [types.SimpleNamespace(lens_direction=fc.CameraLensDirection.BACK, name="back"),
+                types.SimpleNamespace(lens_direction=fc.CameraLensDirection.FRONT, name="front")]
+    opened = []
+    async def init(self, desc, *a, **k): opened.append(desc.name)
     async def take(self): return shot
     monkeypatch.setattr(fc.Camera, "get_available_cameras", cams)
     monkeypatch.setattr(fc.Camera, "initialize", init)
@@ -229,9 +232,13 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
         shutter = bar.controls[1]
         await shutter.on_click(None); await shutter.on_click(None)
         assert bar.controls[2].value == "2 taken"
+        flip = bar.controls[3]                                   # switch to the front camera and back again
+        assert flip.visible
+        await flip.on_click(None); await flip.on_click(None)
+        assert opened == ["back", "front", "back"]
         await bar.controls[0].on_click(None)                     # Done
         home = page.controls[0].content.content
-        assert home.controls[0].controls[0].value == "2 photos in your sights"
+        assert home.controls[0].controls[0].visible is False     # no count line once photos are picked
         assert page.views == []
         await home.controls[-2].on_click(None)                   # Take a look
         assert cards.content.controls[1].value == "0" and not best.visible   # nothing saved yet

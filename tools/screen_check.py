@@ -8,6 +8,8 @@ os.chdir(ROOT); sys.path.insert(0, str(ROOT))
 os.environ.setdefault("GOODEYE_SPLASH_SECONDS", "0")
 os.environ.setdefault("GOODEYE_DEMO_DIR", str(ROOT / "tools" / "screen_photos"))
 os.environ.setdefault("FLET_APP_STORAGE_DATA", str(ROOT / "build" / "screen_data"))
+os.environ.setdefault("GOODEYE_DEMO_HOLD", "1")      # start on the first screen with the photos picked
+os.environ.setdefault("GOODEYE_DEMO_MASTER", "1")    # and let the one-time boost make a Masterpiece
 
 import flet as ft
 import circle

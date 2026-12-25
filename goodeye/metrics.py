@@ -153,11 +153,9 @@ class Rating:
 
     @property
     def minus(self) -> list:
-        """(points, name) taken off, biggest first: only eyes closed, a cut-off face or a blurry face.
-        A plain subject is never points off; it just earns fewer bonus points."""
-        names = {"blink": "eyes closed", "face cut": "face cut off", "face focus": "face out of focus"}
-        out = [(v, names[k]) for k, v in self.PENALTY.items() if k in self.problems]
-        return sorted(out, key=lambda t: -t[0])
+        """Always empty: Good Eye never takes points off a photo. It only gives points for what it can rate as
+        good, so a photo without those simply earns fewer."""
+        return []
 
     @property
     def bonus(self) -> int:
@@ -183,8 +181,8 @@ class Rating:
 
     @property
     def score(self) -> int:
-        """Whole points: how well it's taken, plus every bonus part, less any penalty."""
-        return int(max(0, min(100, self.taken_well + self.bonus + int(self.points["penalty"]))))
+        """Whole points: how well it's taken, plus every bonus part. Nothing is ever taken off."""
+        return int(max(0, min(100, self.taken_well + self.bonus)))
 
 
 def rate(im: Image.Image, golden_hour: bool | None = None, sun_elevation: float | None = None,

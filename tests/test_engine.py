@@ -135,12 +135,12 @@ def test_face_checks_change_the_grade():
     a = metrics.rate(im, people=people(open_))
     b = metrics.rate(im, people=people(shut))
     assert "Smile" in a.finds and "Looking at the camera" in a.finds
-    assert b.problems[0] == "blink" and b.score < a.score
-    assert a.score - b.score >= 12
+    # eyes open earns the Smile and Looking at the camera points; eyes closed just doesn't earn them
+    assert b.problems[0] == "blink" and b.score < a.score and b.minus == []
     two = metrics.rate(im, people=people(open_, faces.Face(box=(320, 100, 70, 70), eyes=2, sharp=1.0)))
     assert "Whole group" in two.finds
     cut = metrics.rate(im, people=people(faces.Face(box=(0, 100, 80, 80), eyes=2, cut=True, sharp=1.0)))
-    assert "face cut" in cut.problems
+    assert "face cut" in cut.problems and cut.minus == []          # noted for tips, never points off
     # in a burst, the shot with everyone's eyes open wins even when another is a little sharper
     imgs = [scene(sx=.33, sy=.33), scene(sx=.33, sy=.33, blur=1)]
     assert duplicates.keep_best(imgs, [0, 1], [people(shut), people(open_)]) == 1

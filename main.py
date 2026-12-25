@@ -4,7 +4,7 @@ import asyncio
 import os
 import flet as ft
 from goodeye import session, filters, rarity, polish, collection
-from circle import CardCircle, tier_name, silver_frame, preview_of, card_bg, strip
+from circle import CardCircle, tier_name, silver_frame, preview_of, card_bg, strip, card_face, gleam, ring_images
 from goodeye import cardbacks
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
@@ -183,13 +183,11 @@ async def main(page: ft.Page):
         """Puts these photos in your sights: the count line, the photos and the looks."""
         state["paths"] = chosen[:MAX_PHOTOS]
         n = len(state["paths"])
-        count.value = f"{n} photo{'s' if n != 1 else ''} in your sights"
-        if n > GROUP:
-            total = n * SECS_PER_PHOTO; first = GROUP * SECS_PER_PHOTO
-            count.value += (f". They're polished in groups of {GROUP}, about {_say_time(total)} in all. "
-                            f"Your first {GROUP} cards show in about {_say_time(first)}, and the rest keep going while you look.")
+        # the photos speak for themselves, so the heading goes once they're picked
+        count.visible = n == 0
         if len(chosen) > MAX_PHOTOS:
-            count.value += f" Good Eye takes up to {MAX_PHOTOS} at a time, so it kept the first {MAX_PHOTOS}."
+            count.value = f"Good Eye takes up to {MAX_PHOTOS} at a time, so it kept the first {MAX_PHOTOS}."
+            count.size = 15; count.visible = True
 
         def load():
             from goodeye import photoio
@@ -382,7 +380,7 @@ async def main(page: ft.Page):
             lines.append("Your other photos are still being polished.")
 
         def back(e):
-            state["paths"] = []; count.value = "Pick photos to take a look"
+            state["paths"] = []; count.value = "Pick photos to take a look"; count.visible = True; count.size = 22
             thumbs["photos"] = []; thumbs["chips"] = {}; bank.controls = []; draw_chips()
             go_tab(0)
         return ft.Column([
@@ -455,6 +453,7 @@ async def main(page: ft.Page):
             prog_state["run"] = False
             await glider
         add_group(first)
+        await asyncio.to_thread(ring_images, first, store.settings)     # the circle's card pictures
         state["i"] = 0
         if len(chunks) > 1:
             state["bg"] = asyncio.create_task(polish_rest(chunks[1:], o))
@@ -649,7 +648,9 @@ async def main(page: ft.Page):
                 state["bg_progress"] = (i, n_)
                 loop.call_soon_threadsafe(refresh_status)
             cards = await asyncio.to_thread(session.run, chunk, o, prog)
-            add_group(cards); state["waiting"] -= 1; state["bg_progress"] = None
+            add_group(cards)
+            await asyncio.to_thread(ring_images, cards, store.settings)
+            state["waiting"] -= 1; state["bg_progress"] = None
             refresh_status()
 
     status_box = ft.Container()
@@ -691,13 +692,32 @@ async def main(page: ft.Page):
                          expand=True)
 
     def masterpiece_view():
-        return ft.Column([ft.Container(height=60),
-                          ft.Text("Secret rating found", color="#E1D7FF", size=18),
-                          ft.Text("Masterpiece", size=44, weight=ft.FontWeight.BOLD, color="white"),
-                          stars(6),
-                          ft.Text("The top rating in Good Eye: 6 stars.", color=TXT),
-                          big_button("See your cards", lambda e: show_circle(0))],
-                         horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=16)
+        """The first Masterpiece: the card itself, big, with its glow, then the way on to the circle."""
+        best = max((c for c in state["cards"] if c.tier == rarity.SECRET), key=lambda c: c.after, default=None)
+        W = page.width if isinstance(getattr(page, "width", None), (int, float)) and page.width else 400
+        ph = page.height if isinstance(getattr(page, "height", None), (int, float)) and page.height else 800
+        # the card fills what's left once the heading and the button have their room
+        w = max(200, min(min(W, 520) - 48, (ph - 420) / 1.5))
+        parts = [ft.Text("Secret rating found", color="#E1D7FF", size=16, text_align=ft.TextAlign.CENTER),
+                 ft.Text("Masterpiece", size=36, weight=ft.FontWeight.BOLD, color="white",
+                         text_align=ft.TextAlign.CENTER),
+                 ft.Row([ft.Icon(ft.Icons.STAR, color="#D7C8FF", size=20) for _ in range(6)], spacing=3,
+                        alignment=ft.MainAxisAlignment.CENTER)]
+        if best is not None:
+            face = card_face(best, store.settings, TIER_COLOR, w * 0.944,
+                             on_photo=lambda e, p=best.output: open_photo(p))
+            frame = silver_frame(face, w, w * 1.5)
+            parts.append(ft.Container(frame, margin=ft.Margin.only(top=10, bottom=10),
+                                      shadow=ft.BoxShadow(blur_radius=60, spread_radius=6, color="#668C5CFF")))
+            state["mp_frame"] = frame
+            try:                                      # the silver frame glints while this screen is up
+                page.run_task(gleam, frame, page, lambda f=frame: state.get("mp_frame") is f)
+            except Exception:
+                pass
+        parts += [ft.Text("The top rating in Good Eye: 6 stars.", color=TXT, text_align=ft.TextAlign.CENTER),
+                  big_button("See your cards", lambda e: (state.pop("mp_frame", None), show_circle(0)))]
+        return ft.Column(parts, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8,
+                         scroll=ft.ScrollMode.AUTO, expand=True)
 
     # ---------- collection ----------
     def collection_view():
@@ -785,9 +805,10 @@ async def main(page: ft.Page):
             ft.Text("How Good Eye works", color=TXT, size=18, weight=ft.FontWeight.W_600),
             ft.Text("Pick photos or take new ones with the camera at the top. Tap Take a look, and each photo "
                     "is polished and scored out of 100: up to 60 for how well it's taken (sharp focus, exposure, clean "
-                    "detail, a level horizon, true color), plus up to 40 bonus points for how you shot it. "
-                    "The card's BONUS list names every one, like +18 rule of thirds or +6 golden hour, and they "
-                    "add up to the bonus.", color=SUB, size=13),
+                    "detail, a level horizon, true color), plus up to 40 bonus points for the good things it finds, like people, scenery or golden hour light. "
+                    "The card's BONUS list names every one, like +18 Rule of thirds or +6 Golden hour light, and "
+                    "they add up to the bonus. Good Eye never takes points off: a photo without those things "
+                    "simply earns fewer.", color=SUB, size=13),
             ft.Text("The score sets the card's gem: Quartz under 60, Sapphire 60, Emerald 70, Ruby 80, "
                     "Diamond 90 and Masterpiece 97 and up. Your originals are never changed.", color=SUB, size=13),
             ft.Text("At the top, the trophy shows your best score and opens that photo, and the card count "
@@ -916,11 +937,30 @@ async def main(page: ft.Page):
             go_tab(0)
             page.update()
 
+        lenses = {"all": [], "now": None}
+
+        async def flip(e):
+            """Switches between the back camera and the front (selfie) camera."""
+            cams = lenses["all"]
+            if len(cams) < 2:
+                return
+            now = lenses["now"]
+            other = [c for c in cams if c.lens_direction != getattr(now, "lens_direction", None)] or \
+                    [c for c in cams if c is not now]
+            try:
+                await cam.initialize(other[0], fc.ResolutionPreset.VERY_HIGH, enable_audio=False)
+                lenses["now"] = other[0]
+            except Exception:
+                pass
+            page.update()
+
         shutter = ft.Container(width=76, height=76, border_radius=38, bgcolor="white",
                                border=ft.Border.all(5, "#7C5CFF"), on_click=shoot)
+        flip_btn = ft.IconButton(ft.Icons.CAMERASWITCH_OUTLINED, icon_color="white", icon_size=30,
+                                 tooltip="Switch camera", on_click=flip, visible=False)
         page.views.append(ft.View(route="/camera", bgcolor="black", padding=0, controls=[
             ft.Stack([cam, ft.Container(note, alignment=ft.Alignment(0, 0), padding=30), flash], expand=True),
-            ft.Container(ft.Row([ft.TextButton("Done", on_click=done), shutter, taken],
+            ft.Container(ft.Row([ft.TextButton("Done", on_click=done), shutter, taken, flip_btn],
                                 alignment=ft.MainAxisAlignment.SPACE_AROUND,
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER), padding=16, bgcolor="black")]))
         page.update()
@@ -931,6 +971,9 @@ async def main(page: ft.Page):
                 raise RuntimeError("no camera")
             # the phone asks once for camera access the first time this runs
             await cam.initialize(back[0], fc.ResolutionPreset.VERY_HIGH, enable_audio=False)
+            lenses["all"], lenses["now"] = cams, back[0]
+            flip_btn.visible = len(cams) > 1                 # only shown when the phone has a second camera
+            page.update()
         except Exception:
             note.value = ("Good Eye can't open the camera. If you said no to camera access, you can allow it in "
                           "your phone's Settings, under Apps, Good Eye, Permissions.")
@@ -959,8 +1002,11 @@ async def main(page: ft.Page):
     demo = os.environ.get("GOODEYE_DEMO_DIR")     # only for the automatic screen check; never set in the apps
     if demo:
         from pathlib import Path as _P
+        if os.environ.get("GOODEYE_DEMO_MASTER"):  # the check also shows the first-Masterpiece screen
+            store.photos_seen = 9
         await add_paths(sorted(str(p) for p in _P(demo).glob("*.jpg")))
-        await start(None)
+        if not os.environ.get("GOODEYE_DEMO_HOLD"):
+            await start(None)
 
 
 if __name__ == "__main__":

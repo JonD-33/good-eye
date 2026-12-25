@@ -86,15 +86,32 @@ def swipe(dx, mid=None):
         mouse("mouseMoved", x + dx * i / 10, y, 1); time.sleep(0.02)
     mouse("mouseReleased", x + dx, y)
     if mid:                                     # catch the ring while it turns, with the track and glitter
-        time.sleep(0.2); d.save_screenshot(os.path.join(OUT, mid + ".png"))
+        time.sleep(0.1); d.save_screenshot(os.path.join(OUT, mid + ".png"))
     time.sleep(2)
 
 
 d.get("http://127.0.0.1:8550")
-for _ in range(90):                                     # wait for the cards
-    time.sleep(2)
-    if find("Swipe to turn"):
-        break
+def wait_for(text, secs=180):
+    for _ in range(int(secs / 2)):
+        if find(text):
+            return True
+        time.sleep(2)
+    return False
+
+
+wait_for("Choose photos")
+shot("00-home", "Choose photos")
+boxes = [b for b in find("Take a look") if b[1] < 870 - 120]   # the big button, not the tab at the bottom
+if boxes:
+    b = max(boxes, key=lambda r: r[2] * r[3]); click_at(b[0] + b[2] / 2, b[1] + b[3] / 2)
+if wait_for("Secret rating found"):
+    time.sleep(1.2); d.save_screenshot(os.path.join(OUT, "00b-masterpiece.png"))
+    results.append("00b-masterpiece: OK 'Secret rating found'")
+    tap("See your cards")
+    time.sleep(0.45); d.save_screenshot(os.path.join(OUT, "00c-fanning-out.png"))
+else:
+    results.append("00b-masterpiece: MISSING 'Secret rating found'")
+wait_for("Swipe to turn")
 print("semantics nodes:", d.execute_script("return document.querySelectorAll('flt-semantics').length"))
 print("page:", d.execute_script("return document.body.innerHTML.slice(0, 600)"))
 shot("01-circle", "You have a Good Eye")

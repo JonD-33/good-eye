@@ -42,26 +42,63 @@ def _strip(im, box, alpha=208, fade=60):
 _plate = lambda im, box: _strip(im, box)
 
 
+_EDGES = {}
+
+
+def silver_edge(im, bw):
+    """The bold brushed-silver frame of the approved card circle: bright bands, a rounded bevel, dark lines in and out.
+    The frame for each size is drawn once and reused, so a circle of cards renders quickly."""
+    key = (im.size, bw, im.mode)
+    if key in _EDGES:
+        frame, m = _EDGES[key]
+        im.paste(frame, (0, 0), m)
+        return im
+    import numpy as np
+    w, h = im.size
+    m = Image.new("L", (w, h), 0); md = ImageDraw.Draw(m)
+    md.rectangle([0, 0, w - 1, h - 1], fill=255); md.rectangle([bw, bw, w - 1 - bw, h - 1 - bw], fill=0)
+    yy, xx = np.mgrid[0:h, 0:w]
+    t = (xx / w * 0.6 + yy / h * 0.4)
+    v = 150 + 70 * np.sin(t * 18) + 35 * np.sin(t * 47 + 1)          # brushed metal bands
+    edge = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy)) / bw
+    v = np.clip(v + 40 * (1 - np.abs(edge - 0.5) * 2), 90, 255)       # rounded bevel, brightest mid-edge
+    rgb = np.stack([v * .97, v * .98, v * 1.0], -1).clip(0, 255).astype("uint8")
+    im.paste(Image.fromarray(rgb).convert(im.mode), (0, 0), m)
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, w - 1, h - 1], outline=(60, 62, 72), width=max(1, bw // 6))
+    d.rectangle([bw, bw, w - 1 - bw, h - 1 - bw], outline=(40, 42, 50), width=max(1, bw // 6))
+    m2 = Image.new("L", (w, h), 0); md2 = ImageDraw.Draw(m2)
+    md2.rectangle([0, 0, w - 1, h - 1], fill=255); md2.rectangle([bw + 1, bw + 1, w - 2 - bw, h - 2 - bw], fill=0)
+    _EDGES[key] = (im.copy(), m2)
+    return im
+
+
 def render(photo_path, tier: str, score: int, before: int | None = None, icon_path: str | None = None,
-           width: int = 1080, back: str | None = None, parts=None, changes=None, minus=None) -> Image.Image:
+           width: int = 1080, back: str | None = None, parts=None, changes=None, minus=None,
+           aspect: float | None = None) -> Image.Image:
+    """The card as a picture. With aspect (height over width, 1.5 for the card circle) the card has that exact
+    shape and the photo takes the room that's left."""
     from . import cardbacks
+    minus = None                                       # Good Eye never shows points off, even on older saved cards
     k = width / 540
     W = width
     ph = Image.open(photo_path); ph = ImageOps.exif_transpose(ph).convert("RGB")
     pw = int(W - 2 * 46 * k); phh = int(pw * min(1.25, ph.height / ph.width))
-    ph = ImageOps.fit(ph, (pw, phh), Image.LANCZOS)
     parts = [tuple(x) for x in (parts or [])]
     changes = [tuple(x) for x in (changes or [])][:3]          # what was wrong and what was fixed
     if len(parts) > 6:                                  # the hidden parts still count toward the total
         parts = parts[:5] + [(sum(p for p, _ in parts[5:]), f"from {len(parts) - 5} more")]
     nr = len(parts) + len(minus or [])
-    H = int(phh + max(220 * k, 150 * k + (52 + 6 + 34 * nr) * k) + (44 * len(changes) + 30) * k)
+    rest = max(220 * k, 150 * k + (52 + 6 + 34 * nr) * k) + (44 * len(changes) + 30) * k
+    H = int(phh + rest)
+    if aspect:
+        H = int(W * aspect)
+        phh = int(max(120 * k, min(pw * 1.25, H - rest)))
+    ph = ImageOps.fit(ph, (pw, phh), Image.LANCZOS)
     im = Image.new("RGB", (W, H), BG)
     d = ImageDraw.Draw(im)
     # silver edge
-    for i in range(int(16 * k)):
-        t = i / (16 * k); c = int(150 + 100 * abs(0.5 - t) * 2)
-        d.rectangle([i, i, W - 1 - i, H - 1 - i], outline=(c, c, min(255, c + 8)))
+    silver_edge(im, int(16 * k)); d = ImageDraw.Draw(im)
     import numpy as np                                # the card back picked in Settings, like the cards in the app
     top, bot = cardbacks.colors(back, for_share=True)
     yy = np.linspace(0, 1, H)[:, None, None]
