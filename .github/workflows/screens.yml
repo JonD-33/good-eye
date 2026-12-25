@@ -1,6 +1,10 @@
 name: screen check
 on:
   workflow_dispatch:
+    inputs:
+      still:
+        description: Turn off the moving pictures (for a test)
+        default: ""
   push:
     branches: [main]
 permissions:
@@ -16,7 +20,7 @@ jobs:
       - run: pip install -r requirements.txt flet-web==1.1.4 selenium
       - name: Run the app in a phone-sized browser and tap through it
         run: |
-          python -u tools/screen_check.py > app.log 2>&1 &
+          GOODEYE_STILL="${{ github.event.inputs.still }}" python -u tools/screen_check.py > app.log 2>&1 &
           for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8550 && break; sleep 2; done
           python tools/shoot.py screens || true
           tail -80 app.log; cp app.log screens/app.log

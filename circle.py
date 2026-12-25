@@ -612,6 +612,8 @@ class CardCircle:
         """The front card has landed: its edge gleams and sparkles twinkle round it. These are pictures that play by
         themselves, so nothing slows the next swipe."""
         self.sparkles.content.src = f"ring/sparks_{self.front() % 4}.webp"
+        if os.environ.get("GOODEYE_STILL"):           # only for a test run of the screen check
+            return
         self.gleam.opacity = 1; self.sparkles.opacity = 1; self.dust.opacity = 1
 
     async def fan_out(self):
