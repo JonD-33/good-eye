@@ -101,9 +101,10 @@ def wait_for(text, secs=180):
 
 wait_for("Choose photos")
 shot("00-home", "Choose photos")
-boxes = [b for b in find("Take a look") if b[1] < 870 - 120]   # the big button, not the tab at the bottom
+boxes = [b for b in find("Take a look") if b[1] < 870 - 120 and b[3] > 40 and b[3] < 200]   # the big button, not the tab
+results.append(f"take a look boxes: {[[round(v) for v in b] for b in boxes]}")
 if boxes:
-    b = max(boxes, key=lambda r: r[2] * r[3]); click_at(b[0] + b[2] / 2, b[1] + b[3] / 2)
+    b = min(boxes, key=lambda r: r[2] * r[3]); click_at(b[0] + b[2] / 2, b[1] + b[3] / 2)
 if wait_for("Secret rating found"):
     time.sleep(1.2); d.save_screenshot(os.path.join(OUT, "00b-masterpiece.png"))
     results.append("00b-masterpiece: OK 'Secret rating found'")

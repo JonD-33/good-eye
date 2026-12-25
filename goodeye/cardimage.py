@@ -83,7 +83,7 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
     k = width / 540
     W = width
     ph = Image.open(photo_path); ph = ImageOps.exif_transpose(ph).convert("RGB")
-    pw = int(W - 2 * 46 * k); phh = int(pw * min(1.25, ph.height / ph.width))
+    pw = int(W - 2 * 46 * k); phh = int(pw * ph.height / ph.width)   # the whole photo, in its real shape
     parts = [tuple(x) for x in (parts or [])]
     changes = [tuple(x) for x in (changes or [])][:3]          # what was wrong and what was fixed
     if len(parts) > 6:                                  # the hidden parts still count toward the total

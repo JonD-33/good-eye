@@ -180,9 +180,20 @@ def card_face(c, st, tier_color, width, on_photo=None, big=False):
     if getattr(c, "kept", False):                  # saved cards say so, top right
         head = ft.Row([head, kept_badge(k)], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
     tier = c.tier if st.rarities else ""
+    ph_h = width * 0.64                          # in the circle: a little shorter, to give the BONUS list room
+    if big:                                      # the open card shows the whole photo in its real shape
+        try:
+            from PIL import Image as _I
+            with _I.open(c.output) as im_:
+                w_, h_ = im_.size
+                if im_.getexif().get(274) in (5, 6, 7, 8):     # taken sideways: the phone turns it upright
+                    w_, h_ = h_, w_
+            ph_h = width * h_ / w_
+        except Exception:
+            pass
     inner_photo = ft.Container(
         image=ft.DecorationImage(src=preview_of(c.output), fit=ft.BoxFit.COVER),
-        height=width * 0.64, on_click=on_photo)       # a little shorter, to give the BONUS list room
+        height=ph_h, on_click=on_photo)
     if big:
         inner_photo.content = ft.Container(ft.Text("Tap photo to open", color="white", size=12),
                                            bgcolor="#B30A0C14", padding=ft.Padding.symmetric(vertical=4, horizontal=10))
@@ -480,8 +491,32 @@ class CardCircle:
         return round(self.pos) % self.n
 
     def hold(self, i):
+        try:
+            self.page.run_task(self.pop, i)        # the held card pops up, so it's clear which one the menu is for
+        except Exception:
+            pass
         if self.on_hold:
             self.on_hold(self.cards[i], i)
+
+    async def pop(self, i):
+        box = self.boxes[i]
+        w, h, l, t = box.width, box.height, box.left, box.top
+        box.animate = box.animate_position = ft.Animation(160, ft.AnimationCurve.EASE_OUT_BACK)
+        box.width, box.height = w * 1.1, h * 1.1
+        box.left, box.top = l - w * 0.05, t - h * 0.05 - h * 0.04
+        try:
+            self.page.update()
+        except Exception:
+            return
+        await asyncio.sleep(0.22)
+        box.animate = box.animate_position = ft.Animation(220, ft.AnimationCurve.EASE_IN_OUT)
+        box.width, box.height, box.left, box.top = w, h, l, t
+        try:
+            self.page.update()
+        except Exception:
+            pass
+        await asyncio.sleep(0.25)
+        box.animate = box.animate_position = self.anim(TURN)
 
     def refresh_card(self, i):
         """Redraws one card, for example after it's saved."""
