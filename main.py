@@ -896,7 +896,7 @@ async def main(page: ft.Page):
         import flet_camera as fc
         import time
         shots = []
-        taken = ft.Text("Take as many as you like", color="white")
+        taken = ft.Text("Take as many as you like", color="white", size=13)
         cam = fc.Camera(expand=True, preview_enabled=True)
         note = ft.Text("", color="#FFC440", visible=False, text_align=ft.TextAlign.CENTER)
         flash = ft.Container(bgcolor="white", opacity=0, left=0, right=0, top=0, bottom=0, ignore_interactions=True,
@@ -991,10 +991,18 @@ async def main(page: ft.Page):
         flash_btn = ft.IconButton(ft.Icons.FLASH_OFF, icon_color="white", icon_size=28, tooltip="Flash off",
                                   on_click=flash_tap)
         page.views.append(ft.View(route="/camera", bgcolor="black", padding=0, controls=[
-            ft.Stack([cam, ft.Container(note, alignment=ft.Alignment(0, 0), padding=30), flash], expand=True),
-            ft.Container(ft.Row([ft.TextButton("Done", on_click=done), shutter, taken, flip_btn, flash_btn],
-                                alignment=ft.MainAxisAlignment.SPACE_AROUND,
-                                vertical_alignment=ft.CrossAxisAlignment.CENTER), padding=16, bgcolor="black")]))
+            ft.Stack([cam, ft.Container(note, alignment=ft.Alignment(0, 0), padding=30), flash,
+                      # flash on the top left and the camera switch on the top right, over the picture
+                      ft.Container(ft.Row([flash_btn, ft.Container(expand=True), flip_btn]), left=8, right=8, top=36)],
+                     expand=True),
+            # the count on the left, the shutter in the middle, Done on the right; each side the same width,
+            # so the shutter stays centred
+            ft.Container(ft.Row([ft.Container(taken, width=110, alignment=ft.Alignment(-1, 0)), shutter,
+                                 ft.Container(ft.TextButton("Done", on_click=done), width=110,
+                                              alignment=ft.Alignment(1, 0))],
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                         padding=ft.Padding.symmetric(vertical=16, horizontal=20), bgcolor="black")]))
         page.update()
         try:
             cams = await cam.get_available_cameras()

@@ -231,12 +231,13 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
         bar = view.controls[1].content
         shutter = bar.controls[1]
         await shutter.on_click(None); await shutter.on_click(None)
-        assert bar.controls[2].value == "2 taken"
-        flip = bar.controls[3]                                   # switch to the front camera and back again
+        assert bar.controls[0].content.value == "2 taken"        # the count on the left
+        top = view.controls[0].controls[-1].content              # flash on the top left, camera switch top right
+        flip = top.controls[2]                                   # switch to the front camera and back again
         assert flip.visible
         await flip.on_click(None); await flip.on_click(None)
         assert opened == ["back", "front", "back"]
-        await bar.controls[0].on_click(None)                     # Done
+        await bar.controls[2].content.on_click(None)             # Done, on the right
         home = page.controls[0].content.content
         assert home.controls[0].controls[0].visible is False     # no count line once photos are picked
         assert page.views == []
