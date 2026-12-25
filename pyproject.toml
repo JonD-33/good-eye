@@ -27,7 +27,7 @@ org = "io.github.jond33"
 
 [tool.flet.app]
 path = "."
-exclude = ["tests", ".github", "tools"]
+exclude = ["tests", ".github", "tools", "assets/logo.png"]   # logo.png is only for the repo; the app uses icon.png
 
 
 [tool.flet.android]
