@@ -413,14 +413,13 @@ async def main(page: ft.Page):
     def show(ctrl, ring=False):
         while len(page.views) > 1:                 # moving to another screen closes an open card or photo
             page.views.pop()
-        # the card circle sits on the animation's indigo-purple glow, edge to edge
+        # the card circle sits on the animation's indigo-purple glow; the page around it takes the glow's edge colour
         if ring:
-            page.padding = 0
-            body.padding = 16
-            body.gradient = ft.RadialGradient(center=ft.Alignment(0, -0.15), radius=0.95,
-                                              colors=["#2E1F62", "#191440", "#0B0B1A"], stops=[0.0, 0.45, 1.0])
+            page.bgcolor = "#15122F"
+            body.gradient = ft.RadialGradient(center=ft.Alignment(0, -0.1), radius=0.85,
+                                              colors=["#35246E", "#211A50", "#15122F"], stops=[0.0, 0.5, 1.0])
         elif body.gradient is not None:
-            page.padding = 16; body.padding = None; body.gradient = None
+            page.bgcolor = BG; body.gradient = None
         body.content = ctrl; page.update()
 
     async def start(e):
