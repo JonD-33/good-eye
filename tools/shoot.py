@@ -38,18 +38,16 @@ def find(text, exact=False):
     return d.execute_script(FIND, text, exact) or []
 
 
+def mouse(kind, x, y, buttons=0):
+    d.execute_cdp_cmd("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left",
+                                                   "buttons": buttons, "clickCount": 1})
+
+
 def click_at(x, y):
-    ActionChains(d).move_by_offset(0, 0).perform()
-    d.execute_script("""
-      const el = document.elementFromPoint(arguments[0], arguments[1]);
-      const sem = el.closest && el.closest('flt-semantics');
-      if (sem && (sem.getAttribute('role') === 'button' || sem.querySelector('[role=button]') || el.closest('[role=button]'))) {
-        (el.closest('[role=button]') || sem).click();          // buttons answer a click on their accessibility node
-        return;
-      }
-      for (const t of ['pointerdown','pointerup']) el.dispatchEvent(new PointerEvent(t, {clientX:arguments[0],
-        clientY:arguments[1], bubbles:true, pointerType:'mouse', isPrimary:true, pointerId:1, buttons: t=='pointerdown'?1:0}));
-    """, x, y)
+    """A real mouse click through Chrome's own input, like a person's."""
+    mouse("mouseMoved", x, y); time.sleep(0.1)
+    mouse("mousePressed", x, y, 1); time.sleep(0.08)
+    mouse("mouseReleased", x, y)
     time.sleep(1.5)
 
 
@@ -75,13 +73,11 @@ def shot(name, expect=None):
 def swipe(dx):
     boxes = find("SCORE")
     b = max(boxes, key=lambda r: r[2] * r[3]) if boxes else [150, 400, 100, 100]
-    x, y = int(b[0] + b[2] / 2), int(b[1] + b[3] / 2)
-    d.execute_script("""
-      const [x,y,dx] = arguments; const el = document.elementFromPoint(x,y);
-      const ev = (t, cx) => el.dispatchEvent(new PointerEvent(t, {clientX:cx, clientY:y, bubbles:true,
-          pointerType:'mouse', isPrimary:true, pointerId:2, buttons: t=='pointerup'?0:1}));
-      ev('pointerdown', x); for (let i=1;i<=10;i++) ev('pointermove', x+dx*i/10); ev('pointerup', x+dx);
-    """, x, y, dx)
+    x, y = b[0] + b[2] / 2, b[1] + b[3] / 2
+    mouse("mouseMoved", x, y); mouse("mousePressed", x, y, 1)
+    for i in range(1, 11):
+        mouse("mouseMoved", x + dx * i / 10, y, 1); time.sleep(0.02)
+    mouse("mouseReleased", x + dx, y)
     time.sleep(2)
 
 
