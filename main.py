@@ -31,6 +31,11 @@ def big_button(text, on_click, sub=None):
                         alignment=ft.Alignment(0, 0))
 
 
+def photo_src(path):
+    """The polished photo, full size, for the full-screen view."""
+    return str(path)
+
+
 def stars(n):
     return ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=16) for _ in range(n)], spacing=2)
 
@@ -292,7 +297,7 @@ async def main(page: ft.Page):
     def open_photo(path):
         page.views.append(ft.View(route="/photo", bgcolor="black", controls=[
             ft.Row([ft.TextButton("‹ Back to card", on_click=lambda e: close_photo())]),
-            ft.InteractiveViewer(ft.Image(src=str(path), fit=ft.BoxFit.CONTAIN), expand=True, max_scale=6)]))
+            ft.InteractiveViewer(ft.Image(src=photo_src(path), fit=ft.BoxFit.CONTAIN), expand=True, max_scale=6)]))
         page.update()
 
     def close_photo():
@@ -328,15 +333,16 @@ async def main(page: ft.Page):
         # room left for the circle itself: the screen less the top bar, tabs, Summary button, headings and hint
         ph = page.height if isinstance(getattr(page, "height", None), (int, float)) and page.height else None
         room = (ph - 380 - (46 if hint else 0)) if ph else None
+        pw = page.width if isinstance(getattr(page, "width", None), (int, float)) and page.width else 400
         circ = CardCircle(page, cards, store.settings, TIER_COLOR, open_photo, lambda: show(summary_view()),
-                          on_hold=on_hold, height=room)
+                          on_hold=on_hold, height=room, width=pw - 32)   # the room inside the side margins
         state["circle"] = circ; state["onscreen"] = cards
         refresh_status()
         parts = [circ.view, status_box,
                  big_button("See the summary", lambda e: leave_then(lambda: show(summary_view())))]
         if hint:
             parts.insert(1, tips_hint())                # one time only: where to turn tips off
-        show(ft.Column(parts, expand=True))
+        show(ft.Column(parts, expand=True), ring=True)
         circ.start()
 
     # ---------- summary ----------
@@ -404,9 +410,17 @@ async def main(page: ft.Page):
     # ---------- flow ----------
     body = ft.Container(expand=True)
 
-    def show(ctrl):
+    def show(ctrl, ring=False):
         while len(page.views) > 1:                 # moving to another screen closes an open card or photo
             page.views.pop()
+        # the card circle sits on the animation's indigo-purple glow, edge to edge
+        if ring:
+            page.padding = 0
+            body.padding = 16
+            body.gradient = ft.RadialGradient(center=ft.Alignment(0, -0.15), radius=0.95,
+                                              colors=["#2E1F62", "#191440", "#0B0B1A"], stops=[0.0, 0.45, 1.0])
+        elif body.gradient is not None:
+            page.padding = 16; body.padding = None; body.gradient = None
         body.content = ctrl; page.update()
 
     async def start(e):
@@ -719,7 +733,7 @@ async def main(page: ft.Page):
     def collection_view():
         n = collection.counts(store)
         tiles = []
-        for t in reversed(rarity.TIERS):
+        for t in rarity.TIERS:                   # lowest to highest, left to right: Quartz first, Masterpiece last
             hidden = t == rarity.SECRET and n[t] == 0
             tiles.append(ft.Container(ft.Column([
                 ft.Text("?" if hidden else str(n[t]), size=22, weight=ft.FontWeight.BOLD, color=TXT),
@@ -948,6 +962,7 @@ async def main(page: ft.Page):
             try:
                 await cam.initialize(other[0], fc.ResolutionPreset.VERY_HIGH, enable_audio=False)
                 lenses["now"] = other[0]
+                flash_state["i"] = 0; flash_btn.icon = ft.Icons.FLASH_OFF; flash_btn.icon_color = "white"
             except Exception:
                 pass
             page.update()
@@ -956,9 +971,29 @@ async def main(page: ft.Page):
                                border=ft.Border.all(5, "#7C5CFF"), on_click=shoot)
         flip_btn = ft.IconButton(ft.Icons.CAMERASWITCH_OUTLINED, icon_color="white", icon_size=30,
                                  tooltip="Switch camera", on_click=flip, visible=False)
+        # the flash: off, on for each photo, or left on as a light; a tap moves to the next
+        flash_modes = [(fc.FlashMode.OFF, ft.Icons.FLASH_OFF, "Flash off"),
+                       (fc.FlashMode.ALWAYS, ft.Icons.FLASH_ON, "Flash on"),
+                       (fc.FlashMode.TORCH, ft.Icons.FLASHLIGHT_ON, "Light on")]
+        flash_state = {"i": 0}
+
+        async def flash_tap(e):
+            i = (flash_state["i"] + 1) % len(flash_modes)
+            mode, icon, tip = flash_modes[i]
+            try:
+                await cam.set_flash_mode(mode)
+            except Exception:
+                return                                   # this camera has no flash (most front cameras)
+            flash_state["i"] = i
+            flash_btn.icon, flash_btn.tooltip = icon, tip
+            flash_btn.icon_color = "#FFC440" if i else "white"
+            page.update()
+
+        flash_btn = ft.IconButton(ft.Icons.FLASH_OFF, icon_color="white", icon_size=28, tooltip="Flash off",
+                                  on_click=flash_tap)
         page.views.append(ft.View(route="/camera", bgcolor="black", padding=0, controls=[
             ft.Stack([cam, ft.Container(note, alignment=ft.Alignment(0, 0), padding=30), flash], expand=True),
-            ft.Container(ft.Row([ft.TextButton("Done", on_click=done), shutter, taken, flip_btn],
+            ft.Container(ft.Row([ft.TextButton("Done", on_click=done), shutter, taken, flip_btn, flash_btn],
                                 alignment=ft.MainAxisAlignment.SPACE_AROUND,
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER), padding=16, bgcolor="black")]))
         page.update()

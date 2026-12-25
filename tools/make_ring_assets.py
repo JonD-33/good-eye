@@ -145,7 +145,11 @@ def dust(path):
             xx = (k * 89 + t / 6 * W2 * (1 + k % 3)) % W2
             yy = (k * 151 - t / 6 * H2 * (1 + k % 2)) % H2
             al = int(160 * (0.5 + 0.5 * math.sin(2 * math.pi * (1 + k % 3) * t / 6 + k)))
-            d.ellipse([xx - 1, yy - 1, xx + 1, yy + 1], fill=(255, 255, 255, al))
+            vx, vy = W2 * (1 + k % 3), -H2 * (1 + k % 2)          # its way across the screen, so the dots trail it
+            n_ = math.hypot(vx, vy); ux, uy = vx / n_, vy / n_
+            for j, fade in enumerate((1.0, 0.6, 0.3)):            # three dots in a short diagonal line, like the animation
+                px, py = xx - ux * j * 3.2, yy - uy * j * 3.2
+                d.ellipse([px - 1.1, py - 1.1, px + 1.1, py + 1.1], fill=(255, 255, 255, int(min(255, al * 1.4) * fade)))
         frames.append(im)
     save_anim(frames, path, 150)
 

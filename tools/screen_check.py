@@ -29,6 +29,7 @@ def preview_bytes(path):
 
 circle.preview_of = preview_bytes
 main.preview_of = preview_bytes
+main.photo_src = lambda path: Path(path).read_bytes()   # the full-screen photo, handed over as bytes too
 
 import logging
 logging.basicConfig(level=logging.WARNING)
