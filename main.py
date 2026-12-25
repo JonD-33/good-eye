@@ -347,20 +347,22 @@ async def main(page: ft.Page):
         gone = sum(1 for c in allc if c.deleted)
         best = max(saved, key=lambda c: c.after, default=None)
 
-        def tile(label, value, color=TXT):
-            return ft.Container(ft.Column([ft.Text(value, size=26, weight=ft.FontWeight.BOLD, color=color,
-                                                   text_align=ft.TextAlign.CENTER),
+        def tile(label, value, color=TXT, grow=1):
+            top = value if isinstance(value, ft.Control) else ft.Text(value, size=26, weight=ft.FontWeight.BOLD,
+                                                                       color=color, text_align=ft.TextAlign.CENTER)
+            return ft.Container(ft.Column([ft.Container(top, height=34, alignment=ft.Alignment(0, 0)),
                                            ft.Text(label, size=12, color=SUB, text_align=ft.TextAlign.CENTER)],
                                           spacing=2, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
-                                bgcolor=PANEL, border_radius=18, padding=14, expand=True)
+                                bgcolor=PANEL, border_radius=18, padding=12, expand=grow)
         tiles = [tile("saved", str(len(saved)))]
         if best:
-            tiles += [tile("best card", best.tier, TIER_COLOR[best.tier] if store.settings.rarities else TXT),
-                      tile("top score", str(best.after), "#FFC440")]
+            name = (tier_name(best.tier, TIER_COLOR[best.tier], 19) if store.settings.rarities   # the card's own colours
+                    else ft.Text("Your photo", size=19, weight=ft.FontWeight.BOLD, color=TXT))
+            tiles += [tile("best card", name, grow=2), tile("top score", str(best.after), "#FFC440")]
         hero = []
         if best:
             col = TIER_COLOR[best.tier] if store.settings.rarities else VIOLET
-            hero = [ft.Container(ft.Image(src=str(best.output), fit=ft.BoxFit.COVER), height=200,
+            hero = [ft.Container(ft.Image(src=preview_of(best.output), fit=ft.BoxFit.FIT_WIDTH),   # the whole photo
                                  border=ft.Border.all(4, col), clip_behavior=ft.ClipBehavior.HARD_EDGE,
                                  on_click=lambda e: open_photo(best.output),
                                  shadow=ft.BoxShadow(blur_radius=40, color=ft.Colors.with_opacity(0.35, col)))]
@@ -374,7 +376,7 @@ async def main(page: ft.Page):
         k = state.get("group_i", 0)
         if k + 1 < len(state.get("groups", [])):
             n = len([c for c in state["groups"][k + 1] if not c.deleted])
-            extra.append(ft.OutlinedButton(f"See the next {n} card{'s' if n != 1 else ''}", icon=ft.Icons.STYLE,
+            extra.append(ft.OutlinedButton("See the next card" if n == 1 else f"See the next {n} cards", icon=ft.Icons.STYLE,
                                            on_click=lambda e: show_circle(k + 1)))
         elif state.get("waiting", 0) > 0:
             lines.append("Your other photos are still being polished.")
@@ -395,7 +397,6 @@ async def main(page: ft.Page):
               for u in state["news"].get("unlocked", []) if store.settings.rarities],
             *[ft.Text(t, color=SUB, size=13, text_align=ft.TextAlign.CENTER) for t in lines],
             *extra,
-            ft.Container(expand=True),
             big_button("Back to Take a look", back),
             ft.TextButton("Open my collection", on_click=lambda e: go_tab(1)),
         ], spacing=14, expand=True, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, scroll=ft.ScrollMode.AUTO)
@@ -661,7 +662,7 @@ async def main(page: ft.Page):
         ready = len(state.get("groups", []))
         if k + 1 < ready:
             n = len([c for c in state["groups"][k + 1] if c.skipped is None])
-            status_box.content = ft.OutlinedButton(f"See the next {n} card{'s' if n != 1 else ''}",
+            status_box.content = ft.OutlinedButton("See the next card" if n == 1 else f"See the next {n} cards",
                                                    icon=ft.Icons.STYLE,
                                                    on_click=lambda e: leave_then(lambda: show_circle(k + 1)))
         elif state.get("waiting", 0) > 0:
@@ -745,7 +746,8 @@ async def main(page: ft.Page):
                                  ft.Row([ft.Icon(ft.Icons.STAR, color="white", size=8) for _ in range(rarity.STARS[t])],
                                         spacing=0)], spacing=3, tight=True), alpha="FF",
                          pad=ft.Padding.only(left=4, top=1, bottom=1, right=18))
-            photo = ft.Container(image=ft.DecorationImage(src=preview_of(c["path"]), fit=ft.BoxFit.COVER), expand=True)
+            photo = ft.Container(image=ft.DecorationImage(src=preview_of(c["path"]), fit=ft.BoxFit.CONTAIN),
+                                 expand=True)            # the whole photo, never cropped
             face = ft.Container(ft.Column([head, photo,
                                            strip(ft.Text(str(c["score"]), color=TXT, size=14, weight=ft.FontWeight.BOLD),
                                                  pad=ft.Padding.only(left=5, right=16))],

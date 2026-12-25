@@ -359,6 +359,7 @@ class CardCircle:
             img = getattr(c, "ring_img", None) or ring_image(c, settings)
             c.ring_img = img
             face = ft.Image(src=img, fit=ft.BoxFit.FILL, gapless_playback=True, left=0, top=0, right=0, bottom=0,
+                            semantics_label=f"{c.tier if settings.rarities else 'Your photo'} card, SCORE {c.after}",
                             animate_opacity=ft.Animation(120, ft.AnimationCurve.LINEAR))
             back = ft.Image(src="card_back.png", fit=ft.BoxFit.FILL, gapless_playback=True, left=0, top=0, right=0,
                             bottom=0, opacity=0, animate_opacity=ft.Animation(120, ft.AnimationCurve.LINEAR))
