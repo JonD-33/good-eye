@@ -352,15 +352,13 @@ class CardCircle:
             img = getattr(c, "ring_img", None) or ring_image(c, settings)
             c.ring_img = img
             face = ft.Image(src=img, fit=ft.BoxFit.FILL, gapless_playback=True, left=0, top=0, right=0, bottom=0,
-                            semantics_label=f"{c.tier if settings.rarities else 'Your photo'} card, SCORE {c.after}",
                             animate_opacity=ft.Animation(120, ft.AnimationCurve.LINEAR))
             back = ft.Image(src="card_back.png", fit=ft.BoxFit.FILL, gapless_playback=True, left=0, top=0, right=0,
                             bottom=0, opacity=0, animate_opacity=ft.Animation(120, ft.AnimationCurve.LINEAR))
             dim = ft.Container(bgcolor="#080812", opacity=0, left=0, top=0, right=0, bottom=0,
                                animate_opacity=anim(TURN))
-            label = f"{c.tier if settings.rarities else 'Your photo'} card, SCORE {c.after}"
             box = ft.Container(ft.Stack([face, back, dim]), key=f"card{i}", width=self.cw, height=self.ch,
-                               tooltip=None, data=label,
+                               data=c.tier,
                                left=self.cx - self.cw / 2, top=self.cy - self.ch / 2,
                                animate=anim(TURN), animate_position=anim(TURN), animate_opacity=anim(TURN),
                                on_click=lambda e, i=i: self.tap(i), on_long_press=lambda e, i=i: self.hold(i))

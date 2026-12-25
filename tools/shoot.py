@@ -66,9 +66,7 @@ def front_card_box():
 
 
 def tap(text, pick="first", exact=False):
-    boxes = find(text, exact)
-    if not boxes and text == "SCORE":
-        boxes = front_card_box()
+    boxes = front_card_box() if text == "SCORE" else find(text, exact)   # the ring's cards are pictures
     if not boxes:
         results.append(f"could not find: {text}")
         return False
@@ -91,7 +89,7 @@ def shot(name, expect=None):
 
 
 def swipe(dx, mid=None):
-    boxes = find("SCORE") or front_card_box()
+    boxes = front_card_box()
     small = [r for r in boxes if r[2] * r[3] < 0.4 * 412 * 870]
     b = max(small, key=lambda r: r[2] * r[3]) if small else [150, 300, 100, 100]
     x, y = b[0] + b[2] / 2, b[1] + b[3] / 2
