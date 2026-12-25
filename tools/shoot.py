@@ -14,11 +14,11 @@ opts.add_argument("--force-device-scale-factor=2.625")
 d = webdriver.Chrome(options=opts)
 results = []
 FIND = """
-const want = arguments[0];
+const want = arguments[0], exact = arguments[1];
 const out = [];
 for (const n of document.querySelectorAll('flt-semantics, flt-semantics *')) {
   const t = ((n.getAttribute && n.getAttribute('aria-label')) || '') + ' ' + (n.textContent || '');
-  if (t.includes(want)) { const r = n.getBoundingClientRect(); if (r.width > 2 && r.height > 2)
+  if (exact ? t.trim() === want || t.trim() === want + ' ' + want : t.includes(want)) { const r = n.getBoundingClientRect(); if (r.width > 2 && r.height > 2)
       out.push([r.left, r.top, r.width, r.height]); }
 }
 return out;
@@ -33,9 +33,9 @@ def semantics_on():
     time.sleep(1)
 
 
-def find(text):
+def find(text, exact=False):
     semantics_on()
-    return d.execute_script(FIND, text) or []
+    return d.execute_script(FIND, text, exact) or []
 
 
 def click_at(x, y):
@@ -48,8 +48,8 @@ def click_at(x, y):
     time.sleep(1.5)
 
 
-def tap(text, pick="first"):
-    boxes = find(text)
+def tap(text, pick="first", exact=False):
+    boxes = find(text, exact)
     if not boxes:
         results.append(f"could not find: {text}")
         return False
@@ -89,8 +89,8 @@ print("semantics nodes:", d.execute_script("return document.querySelectorAll('fl
 print("page:", d.execute_script("return document.body.innerHTML.slice(0, 600)"))
 shot("01-circle", "You have a Good Eye")
 tap("SCORE", "largest"); shot("02-open-card", "Back to the circle")
-tap("Tap photo to open"); shot("03-photo-alone", "Back to card")
-tap("Back to card"); tap("Back to the circle"); shot("04-back-to-circle", "Swipe to turn")
+tap("Tap photo to open"); shot("03-photo-alone", "Back")
+tap("\u2039 Back", exact=True); tap("Back to the circle"); shot("04-back-to-circle", "Swipe to turn")
 swipe(-220); shot("05-after-swipe", "Swipe to turn")
 tap("SCORE", "largest"); shot("06-open-after-swipe", "Back to the circle")
 tap("Back to the circle")

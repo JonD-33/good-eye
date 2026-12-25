@@ -8,7 +8,7 @@ ft = pytest.importorskip("flet")
 
 class FakePage:
     def __init__(self):
-        self.services, self.views, self.controls = [], [], []
+        self.services, self.views, self.controls, self.overlay = [], [], [], []
     def add(self, *c): self.controls.extend(c)
     def update(self): pass
     def run_task(self, fn, *a): return asyncio.ensure_future(fn(*a))
@@ -34,7 +34,7 @@ def test_main_flow(tmp_path, monkeypatch):
         body = page.controls[0].content
         await body.content.controls[-2].on_click(None)         # Take a look
         circ_col = body.content.controls[0]                     # the card circle
-        stack = circ_col.controls[2].content
+        stack = circ_col.controls[1].content
         boxes = {b.key: b for b in stack.controls if str(getattr(b, "key", "")).startswith("card")}
         assert len(boxes) == 3                                  # near-same shots are kept too
         hint = body.content.controls[1]                         # first time: pointer to where tips turn off
@@ -42,21 +42,21 @@ def test_main_flow(tmp_path, monkeypatch):
         hint.content.controls[3].on_click(None)                 # Got it
         from goodeye import collection as col_
         assert col_.load().settings.tips_hint_seen
-        dots = circ_col.controls[3]
+        dots = circ_col.controls[2]
         assert [d.width for d in dots.controls] == [22, 10, 10] # card 1 in front
-        circ_col.controls[2].on_horizontal_drag_end(types.SimpleNamespace(primary_velocity=-800))  # swipe left
+        circ_col.controls[1].on_horizontal_drag_end(types.SimpleNamespace(primary_velocity=-800))  # swipe left
         assert [d.width for d in dots.controls] == [10, 22, 10]
         boxes["card0"].on_click(None)                           # tap the side card: it comes round
         assert [d.width for d in dots.controls] == [22, 10, 10]
         boxes["card0"].on_click(None)                           # tap the front card: full screen card
-        assert len(page.views) == 1 and page.views[-1].route == "/card"
-        card = page.views[-1].controls[1].controls[0]           # silver frame -> card -> column
+        assert len(page.overlay) == 1                           # the open card, over the circle
+        card = page.overlay[-1].content.controls[1].controls[0]  # silver frame -> card -> column
         photo = card.content.content.controls[1].content         # photo (inside its padding)
         photo.on_click(None)                                    # tap the photo: the photo itself
-        assert len(page.views) == 2 and page.views[-1].route == "/photo"
-        page.views[-1].controls[0].controls[0].on_click(None)   # back to the card
-        page.views[-1].controls[0].controls[0].on_click(None)   # back to the circle
-        assert page.views == []
+        assert len(page.overlay) == 2 and page.overlay[-1].bgcolor == "black"
+        page.overlay[-1].content.controls[0].controls[0].on_click(None)   # back to the card
+        page.overlay[-1].content.controls[0].controls[0].on_click(None)   # back to the circle
+        assert page.overlay == []
         # hold the front card and save it
         boxes["card0"].on_long_press(None)
         sheet = page.dialogs[-1]
@@ -129,7 +129,7 @@ def test_big_pick_in_groups_of_ten(tmp_path, monkeypatch):
         body = page.controls[0].content
         await body.content.controls[-2].on_click(None)          # Take a look (picks 13)
         col = body.content
-        stack = col.controls[0].controls[2].content
+        stack = col.controls[0].controls[1].content
         assert len([b for b in stack.controls if str(getattr(b, "key", "")).startswith("card")]) == 10
         for _ in range(200):                                     # let the last 3 finish behind the circle
             await asyncio.sleep(0.05)
@@ -141,7 +141,7 @@ def test_big_pick_in_groups_of_ten(tmp_path, monkeypatch):
         nxt.on_click(None)                                       # moving on asks about the 10 not saved
         assert page.dialogs[-1].title.value == "Delete these 10 cards?"
         page.dialogs[-1].actions[1].on_click(None)
-        stack2 = body.content.controls[0].controls[2].content
+        stack2 = body.content.controls[0].controls[1].content
         assert len([b for b in stack2.controls if str(getattr(b, "key", "")).startswith("card")]) == 3
         assert len(collection.load().pending) == 3
     asyncio.run(go())
@@ -236,7 +236,7 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
         await home.controls[-2].on_click(None)                   # Take a look
         assert cards.content.controls[1].value == "0" and not best.visible   # nothing saved yet
         circ = page.controls[0].content.content.controls[0]
-        stack = circ.controls[2].content
+        stack = circ.controls[1].content
         front = [b for b in stack.controls if getattr(b, "key", "") == "card0"][0]
         front.on_long_press(None)
         page.dialogs[-1].content.content.controls[1].on_click(None)          # Save to my collection

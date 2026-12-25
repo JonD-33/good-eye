@@ -292,14 +292,21 @@ async def main(page: ft.Page):
 
     # ---------- reveal: the card circle ----------
     def open_photo(path):
-        page.views.append(ft.View(route="/photo", bgcolor="black", controls=[
-            ft.Row([ft.TextButton("‹ Back to card", on_click=lambda e: close_photo())]),
-            ft.InteractiveViewer(ft.Image(src=str(path), fit=ft.BoxFit.CONTAIN), expand=True, max_scale=6)]))
-        page.update()
+        """The photo alone, full screen, laid over whatever is showing (a card, the collection...)."""
+        box = ft.Container(bgcolor="black", left=0, top=0, right=0, bottom=0, padding=ft.Padding.only(top=24))
+
+        def close(e=None):
+            if box in page.overlay:
+                page.overlay.remove(box); page.update()
+        box.content = ft.Column([ft.Row([ft.TextButton("\u2039 Back", on_click=close)]),
+                                 ft.InteractiveViewer(ft.Image(src=str(path), fit=ft.BoxFit.CONTAIN), expand=True,
+                                                      max_scale=6)], expand=True)
+        page.overlay.append(box); page.update()
 
     def close_photo():
-        if page.views:
-            page.views.pop(); page.update()
+        for b in list(page.overlay)[::-1]:
+            if isinstance(b, ft.Container) and b.bgcolor == "black":
+                page.overlay.remove(b); page.update(); return
 
     def tips_hint():
         """A one-time pointer to the Settings tab, where shooting tips can be turned off."""
@@ -329,7 +336,7 @@ async def main(page: ft.Page):
         hint = st.shooting_tips and not st.tips_hint_seen and any(getattr(c, "tip", None) for c in cards)
         # room left for the circle itself: the screen less the top bar, tabs, Summary button, headings and hint
         ph = page.height if isinstance(getattr(page, "height", None), (int, float)) and page.height else None
-        room = (ph - 24 - 100 - 80 - 84 - 52 - 62 - (54 if hint else 0) - 32) if ph else None
+        room = (ph - 380 - (46 if hint else 0)) if ph else None
         circ = CardCircle(page, cards, store.settings, TIER_COLOR, open_photo, lambda: show(summary_view()),
                           on_hold=on_hold, height=room)
         state["circle"] = circ; state["onscreen"] = cards
@@ -842,6 +849,9 @@ async def main(page: ft.Page):
         """The Good Eye emblem and name: back to the first screen, where you pick photos."""
         while len(page.views) > 1:
             page.views.pop()
+        for b in list(page.overlay):               # close an open card or photo first
+            if isinstance(b, ft.Container) and b.left == 0 and b.right == 0:
+                page.overlay.remove(b)
         go_tab(0)
 
     app_bar = ft.AppBar(
