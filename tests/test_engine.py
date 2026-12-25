@@ -241,3 +241,10 @@ def test_the_sky_bonus_is_named_by_the_photos_own_time():
     assert "sunrise" in [n for _, n in r.parts]
     r.taken_hour = 18
     assert "sunset" in [n for _, n in r.parts]
+
+
+def test_the_face_model_is_the_file_we_checked():
+    import hashlib
+    from goodeye import faces
+    with open(faces.YUNET, "rb") as fh:
+        assert hashlib.sha256(fh.read()).hexdigest() == faces.YUNET_SHA256

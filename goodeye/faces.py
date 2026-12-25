@@ -1,8 +1,15 @@
-"""Finds faces, eyes and smiles with OpenCV's Haar pattern files, read by plain numpy (no OpenCV needed).
+"""Finds faces, eyes and smiles, all on the device.
 
-Only where things are: nothing here works out who anyone is, and it all runs on the device.
+Faces come from YuNet, OpenCV's small face finder (faces_data/face_detection_yunet_2026may.onnx, checked
+by its SHA-256 before use), run by OpenCV. It finds faces turned to the side, tilted, small or partly out
+of the frame, and gives where the eyes, nose and mouth corners are. Open eyes and smiles are then checked
+with OpenCV's Haar pattern files, read by plain numpy. Without OpenCV, or if the model file isn't the one
+we checked, the Haar face file finds the faces instead.
+
+Only where things are: nothing here works out who anyone is.
 """
 from __future__ import annotations
+import hashlib
 import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -10,6 +17,59 @@ import numpy as np
 from PIL import Image
 
 HERE = os.path.join(os.path.dirname(__file__), "faces_data")
+YUNET = os.path.join(HERE, "face_detection_yunet_2026may.onnx")
+YUNET_SHA256 = "ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0"   # opencv/opencv_zoo, Git LFS oid
+_YUNET = {}
+
+
+def _yunet():
+    """OpenCV's face finder, or None when OpenCV isn't there or the model file isn't the one we checked."""
+    if "net" in _YUNET:
+        return _YUNET["net"]
+    net = None
+    try:
+        import cv2
+        with open(YUNET, "rb") as fh:
+            ok = hashlib.sha256(fh.read()).hexdigest() == YUNET_SHA256
+        if ok:
+            net = cv2.FaceDetectorYN.create(YUNET, "", (320, 320), 0.6, 0.3, 50)
+    except Exception:
+        net = None
+    _YUNET["net"] = net
+    return net
+
+
+def yunet_faces(small: Image.Image):
+    """Faces in small as (x, y, w, h, score, landmarks) with landmarks the right eye, left eye, nose and the
+    two mouth corners, or None when the face finder can't run."""
+    net = _yunet()
+    if net is None:
+        return None
+    out = []
+    try:
+        rgb = small.convert("RGB")
+        for f in (1.0, 0.5):                     # YuNet sees faces up to about 300 pixels: a half-size pass finds close-ups
+            im = rgb if f == 1.0 else rgb.resize((max(1, int(rgb.width * f)), max(1, int(rgb.height * f))), Image.BILINEAR)
+            a = np.ascontiguousarray(np.asarray(im)[:, :, ::-1])                      # OpenCV wants BGR
+            net.setInputSize((a.shape[1], a.shape[0]))
+            _, found = net.detect(a)
+            for r in ([] if found is None else found):
+                x, y, w, h = (float(v) / f for v in r[:4])
+                box = (x, y, w, h, float(r[14]), np.array(r[4:14], float).reshape(5, 2) / f)
+                if not any(_overlap(box, o) > 0.4 for o in out):
+                    out.append(box)
+    except Exception:
+        return None
+    out.sort(key=lambda t: -t[2])
+    return out
+
+
+def _overlap(a, b):
+    ax0, ay0, ax1, ay1 = a[0], a[1], a[0] + a[2], a[1] + a[3]
+    bx0, by0, bx1, by1 = b[0], b[1], b[0] + b[2], b[1] + b[3]
+    iw, ih = max(0.0, min(ax1, bx1) - max(ax0, bx0)), max(0.0, min(ay1, by1) - max(ay0, by0))
+    inter = iw * ih
+    return inter / (a[2] * a[3] + b[2] * b[3] - inter + 1e-6)
 
 
 class Cascade:
@@ -175,10 +235,18 @@ def find_people(im: Image.Image, side=512) -> People:
     g = np.asarray(small.convert("L"), np.float64)
     H, W = g.shape
     k = im.width / W                                    # small-copy pixels to full-photo pixels
-    hits = _cascade("frontalface_default").run(g, step=2, scale=1.2, min_side=max(24, min(W, H) * 0.08))
     whole = _detail(g) + 1e-6
     out = People(width=W, height=H)
-    for x, y, w, h, n in group(hits, min_hits=2)[:8]:        # the 8 biggest faces are plenty
+    found = yunet_faces(small)
+    if found is None:                                   # no OpenCV here: the Haar face file finds faces
+        hits = _cascade("frontalface_default").run(g, step=2, scale=1.2, min_side=max(24, min(W, H) * 0.08))
+        found = [(x, y, w, h, 1.0, None) for x, y, w, h, n in group(hits, min_hits=2)]
+    else:                                               # faces too small to judge are left out
+        found = [t for t in found if t[2] >= max(16, min(W, H) * 0.05)]
+        if not found:                                   # a close-up face partly out of the frame: YuNet can miss it,
+            hits = _cascade("frontalface_default").run(g, step=2, scale=1.2, min_side=min(W, H) * 0.25)
+            found = [(x, y, w, h, 1.0, None) for x, y, w, h, n in group(hits, min_hits=3)]   # so a big Haar face counts
+    for x, y, w, h, _score, marks in found[:8]:         # the 8 biggest faces are plenty
         f = Face(box=(x, y, w, h))
         x0, y0, x1, y1 = int(x), int(y), int(x + w), int(y + h)
         f.sharp = _detail(g[max(0, y0):y1, max(0, x0):x1]) / whole
@@ -195,7 +263,11 @@ def find_people(im: Image.Image, side=512) -> People:
         left = [e for e in eyes if e[0] + e[2] / 2 < fw / 2]
         right = [e for e in eyes if e[0] + e[2] / 2 >= fw / 2]
         f.eyes = int(bool(left)) + int(bool(right))
-        if left and right:
+        if marks is not None:                           # facing: eyes level and the nose between them
+            (rx, ry), (lx, ly), (nx, ny) = marks[0], marks[1], marks[2]
+            lo, hi = min(rx, lx), max(rx, lx)
+            f.facing = abs(ry - ly) < w * 0.12 and lo + (hi - lo) * 0.2 < nx < hi - (hi - lo) * 0.2
+        elif left and right:
             ay, by = left[0][1] + left[0][3] / 2, right[0][1] + right[0][3] / 2
             f.facing = abs(ay - by) < fw * 0.1
         low = fg[int(fg.shape[0] * 0.55):]

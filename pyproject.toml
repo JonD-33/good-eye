@@ -12,10 +12,12 @@ dependencies = [
   "flet-audio==1.1.4",    # Flet's own audio control, for the shutter sound (wheel sha256 checked in build.yml)
   "pillow",
   "numpy",
+  "opencv-python-headless==5.0.0.93",   # runs the YuNet face finder (Windows: PyPI, sha256 checked in build.yml;
+                                        # Android: Flet's own build of it, fingerprint printed in the build summary)
 ]
 
 [project.optional-dependencies]
-desktop = ["pillow-heif", "rawpy", "opencv-python-headless"]
+desktop = ["pillow-heif", "rawpy"]
 
 [tool.flet]
 product = "Good Eye"
