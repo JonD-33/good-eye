@@ -49,14 +49,14 @@ def test_main_flow(tmp_path, monkeypatch):
         boxes["card0"].on_click(None)                           # tap the side card: it comes round
         assert [d.width for d in dots.controls] == [22, 10, 10]
         boxes["card0"].on_click(None)                           # tap the front card: full screen card
-        assert len(page.overlay) == 1                           # the open card, over the circle
-        card = page.overlay[-1].content.controls[1].controls[0]  # silver frame -> card -> column
+        assert len(page.views) == 1 and page.views[-1].route == "/card"
+        card = page.views[-1].controls[1].controls[0]           # silver frame -> card -> column
         photo = card.content.content.controls[1].content         # photo (inside its padding)
         photo.on_click(None)                                    # tap the photo: the photo itself
-        assert len(page.overlay) == 2 and page.overlay[-1].bgcolor == "black"
-        page.overlay[-1].content.controls[0].controls[0].on_click(None)   # back to the card
-        page.overlay[-1].content.controls[0].controls[0].on_click(None)   # back to the circle
-        assert page.overlay == []
+        assert len(page.views) == 2 and page.views[-1].route == "/photo"
+        page.views[-1].controls[0].controls[0].on_click(None)   # back to the card
+        page.views[-1].controls[0].controls[0].on_click(None)   # back to the circle
+        assert page.views == []
         # hold the front card and save it
         boxes["card0"].on_long_press(None)
         sheet = page.dialogs[-1]

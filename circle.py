@@ -404,27 +404,19 @@ class CardCircle:
 
     # ---------- full screen card, then full screen photo ----------
     def open_card(self, i):
-        """The card full screen, laid over the circle. Tap its photo to see the photo alone."""
         c = self.cards[i]
         w = min(self.W, 520) - 24
         big = silver_frame(card_face(c, self.st, self.tc, w * 0.944, on_photo=lambda e, p=c.output: self.open_photo(p),
                                      big=True), w, None)
-        self._card_box = ft.Container(bgcolor="#0B0C11", left=0, top=0, right=0, bottom=0,
-                                      padding=ft.Padding.only(left=12, right=12, top=24, bottom=12),
-                                      content=ft.Column([
-                                          ft.Row([ft.TextButton("\u2039 Back to the circle",
-                                                                on_click=lambda e: self.close_card())]),
-                                          ft.Column([big], scroll=ft.ScrollMode.AUTO, expand=True,
-                                                    horizontal_alignment=ft.CrossAxisAlignment.CENTER)],
-                                          expand=True))
-        self.page.overlay.append(self._card_box)
+        self.page.views.append(ft.View(route="/card", bgcolor="#0B0C11", padding=12, controls=[
+            ft.Row([ft.TextButton("‹ Back to the circle", on_click=lambda e: self.close_card())]),
+            ft.Column([big], scroll=ft.ScrollMode.AUTO, expand=True,
+                      horizontal_alignment=ft.CrossAxisAlignment.CENTER)]))
         self.page.update()
 
     def close_card(self):
-        box = getattr(self, "_card_box", None)
-        if box is not None and box in self.page.overlay:
-            self.page.overlay.remove(box); self.page.update()
-        self._card_box = None
+        if len(self.page.views) > 1 or (self.page.views and self.page.views[-1].route == "/card"):
+            self.page.views.pop(); self.page.update()
 
     # ---------- sparkle and gleam ----------
     async def shine(self):

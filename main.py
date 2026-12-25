@@ -292,21 +292,14 @@ async def main(page: ft.Page):
 
     # ---------- reveal: the card circle ----------
     def open_photo(path):
-        """The photo alone, full screen, laid over whatever is showing (a card, the collection...)."""
-        box = ft.Container(bgcolor="black", left=0, top=0, right=0, bottom=0, padding=ft.Padding.only(top=24))
-
-        def close(e=None):
-            if box in page.overlay:
-                page.overlay.remove(box); page.update()
-        box.content = ft.Column([ft.Row([ft.TextButton("\u2039 Back", on_click=close)]),
-                                 ft.InteractiveViewer(ft.Image(src=str(path), fit=ft.BoxFit.CONTAIN), expand=True,
-                                                      max_scale=6)], expand=True)
-        page.overlay.append(box); page.update()
+        page.views.append(ft.View(route="/photo", bgcolor="black", controls=[
+            ft.Row([ft.TextButton("‹ Back to card", on_click=lambda e: close_photo())]),
+            ft.InteractiveViewer(ft.Image(src=str(path), fit=ft.BoxFit.CONTAIN), expand=True, max_scale=6)]))
+        page.update()
 
     def close_photo():
-        for b in list(page.overlay)[::-1]:
-            if isinstance(b, ft.Container) and b.bgcolor == "black":
-                page.overlay.remove(b); page.update(); return
+        if page.views:
+            page.views.pop(); page.update()
 
     def tips_hint():
         """A one-time pointer to the Settings tab, where shooting tips can be turned off."""
@@ -413,9 +406,8 @@ async def main(page: ft.Page):
     body = ft.Container(expand=True)
 
     def show(ctrl):
-        for b in list(page.overlay):               # moving to another screen closes an open card or photo
-            if isinstance(b, ft.Container) and b.left == 0 and b.right == 0:
-                page.overlay.remove(b)
+        while len(page.views) > 1:                 # moving to another screen closes an open card or photo
+            page.views.pop()
         body.content = ctrl; page.update()
 
     async def start(e):
@@ -937,6 +929,10 @@ async def main(page: ft.Page):
                           expand=True, bgcolor="#08090E", alignment=ft.Alignment(0, 0)))
         await asyncio.sleep(splash_secs)
         page.padding = 16
+    def view_pop(e):
+        if len(page.views) > 1:
+            page.views.pop(); page.update()
+    page.on_view_pop = view_pop                     # the phone's back gesture closes an open card or photo
     page.navigation_bar = nav_bar
     page.appbar = app_bar
     show(home_screen())

@@ -56,7 +56,10 @@ def tap(text, pick="first", exact=False):
     if not boxes:
         results.append(f"could not find: {text}")
         return False
-    b = max(boxes, key=lambda r: r[2] * r[3]) if pick == "largest" else boxes[0]
+    # the smallest box holding the text is the button or label itself (bigger ones are whole screens);
+    # for the front card, the biggest SCORE that isn't a whole screen
+    small = [r for r in boxes if r[2] * r[3] < 0.4 * 502 * 774] or boxes
+    b = max(small, key=lambda r: r[2] * r[3]) if pick == "largest" else min(boxes, key=lambda r: r[2] * r[3])
     results.append(f"tap {text!r} at {[round(v) for v in b]} of {len(boxes)}")
     click_at(b[0] + b[2] / 2, b[1] + b[3] / 2)
     return True
@@ -73,7 +76,8 @@ def shot(name, expect=None):
 
 def swipe(dx):
     boxes = find("SCORE")
-    b = max(boxes, key=lambda r: r[2] * r[3]) if boxes else [150, 400, 100, 100]
+    small = [r for r in boxes if r[2] * r[3] < 0.4 * 502 * 774]
+    b = max(small, key=lambda r: r[2] * r[3]) if small else [150, 300, 100, 100]
     x, y = b[0] + b[2] / 2, b[1] + b[3] / 2
     mouse("mouseMoved", x, y); mouse("mousePressed", x, y, 1)
     for i in range(1, 11):
@@ -91,8 +95,8 @@ print("semantics nodes:", d.execute_script("return document.querySelectorAll('fl
 print("page:", d.execute_script("return document.body.innerHTML.slice(0, 600)"))
 shot("01-circle", "You have a Good Eye")
 tap("SCORE", "largest"); shot("02-open-card", "Back to the circle")
-tap("Tap photo to open"); shot("03-photo-alone", "Back")
-tap("\u2039 Back", exact=True); tap("Back to the circle"); shot("04-back-to-circle", "Swipe to turn")
+tap("Tap photo to open"); shot("03-photo-alone", "Back to card")
+tap("Back to card"); tap("Back to the circle"); shot("04-back-to-circle", "Swipe to turn")
 swipe(-220); shot("05-after-swipe", "Swipe to turn")
 tap("SCORE", "largest"); shot("06-open-after-swipe", "Back to the circle")
 tap("Back to the circle")
