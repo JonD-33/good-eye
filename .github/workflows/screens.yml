@@ -17,7 +17,7 @@ jobs:
           python tools/screen_check.py > app.log 2>&1 &
           for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8550 && break; sleep 2; done
           python tools/shoot.py screens || true
-          tail -50 app.log
+          tail -80 app.log
       - uses: actions/upload-artifact@v4
         with:
           name: good-eye-screens

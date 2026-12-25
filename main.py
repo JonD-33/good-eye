@@ -836,11 +836,19 @@ async def main(page: ft.Page):
             show([home_screen, collection_view, settings_view][i]())
         leave_then(go)
 
+    def go_home():
+        """The Good Eye emblem and name: back to the first screen, where you pick photos."""
+        while len(page.views) > 1:
+            page.views.pop()
+        go_tab(0)
+
     app_bar = ft.AppBar(
         automatically_imply_leading=False, bgcolor=BG, elevation=0, toolbar_height=84, title_spacing=16,
         title=ft.Column([
-            ft.Row([ft.Image(src="icon.png", width=40, height=40),
-                    ft.Column([wordmark, ft.Text("photo grader", size=11, color=SUB)], spacing=0, tight=True),
+            ft.Row([ft.Container(ft.Row([ft.Image(src="icon.png", width=40, height=40),
+                                         ft.Column([wordmark, ft.Text("photo grader", size=11, color=SUB)],
+                                                   spacing=0, tight=True)], spacing=8, tight=True),
+                                 on_click=lambda e: go_home(), tooltip="Back to the first screen"),
                     ft.Container(expand=True), best_pill, cards_pill, camera_btn], spacing=8,
                    vertical_alignment=ft.CrossAxisAlignment.CENTER),
             ft.Container(height=2, gradient=GRAD)], spacing=10, tight=True))

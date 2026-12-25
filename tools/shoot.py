@@ -57,7 +57,16 @@ def tap(text, pick="first"):
 
 def shot(name, expect=None):
     time.sleep(1.5)
-    d.save_screenshot(os.path.join(OUT, name + ".png"))
+    path = os.path.join(OUT, name + ".png")
+    d.save_screenshot(path)
+    try:                                   # a small copy in the log too, so the check can be read without artifacts
+        import base64, io
+        from PIL import Image
+        im = Image.open(path).convert("RGB"); im.thumbnail((540, 1200))
+        buf = io.BytesIO(); im.save(buf, "JPEG", quality=70)
+        print(f"@@SHOT {name} " + base64.b64encode(buf.getvalue()).decode() + " @@END", flush=True)
+    except Exception as ex:
+        print("shot copy failed", ex)
     if expect:
         ok = bool(find(expect))
         results.append(f"{name}: {'OK' if ok else 'MISSING'} '{expect}'")
@@ -81,6 +90,8 @@ for _ in range(90):                                     # wait for the cards
     time.sleep(2)
     if find("Swipe to turn"):
         break
+print("semantics nodes:", d.execute_script("return document.querySelectorAll('flt-semantics').length"))
+print("page:", d.execute_script("return document.body.innerHTML.slice(0, 600)"))
 shot("01-circle", "You have a Good Eye")
 tap("SCORE", "largest"); shot("02-open-card", "Back to the circle")
 tap("Tap photo to open"); shot("03-photo-alone", "Back to card")

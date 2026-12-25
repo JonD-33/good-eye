@@ -219,7 +219,7 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
         page = FakePage(); page.platform = "android"
         await app.main(page)
         row = page.appbar.title.controls[0]
-        best, cards, camera = row.controls[3], row.controls[4], row.controls[5]
+        logo, best, cards, camera = row.controls[0], row.controls[2], row.controls[3], row.controls[4]
         assert camera.visible and not best.visible and cards.content.controls[1].value == "0"
         camera.on_click(None); await asyncio.sleep(0.2)
         assert len(page.views) == 1
@@ -255,4 +255,8 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
             if sent: break
         f = sent[0][0][0]
         assert f.name == "good-eye-card.jpg" and f.data[:2] == b"\xff\xd8"
+        logo.on_click(None)                                                 # the emblem: back to the first screen
+        assert page.dialogs[-1].title.value == "Delete these 1 card?" or "Delete these" in page.dialogs[-1].title.value
+        page.dialogs[-1].actions[1].on_click(None)                           # Yes, delete
+        assert page.controls[0].content.content is home
     asyncio.run(go())
