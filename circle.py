@@ -253,18 +253,24 @@ def silver_frame(content, width, height, edge=None):
 
 
 class CardCircle:
-    def __init__(self, page, cards, settings, tier_color, open_photo, on_summary, width=None, on_hold=None):
+    def __init__(self, page, cards, settings, tier_color, open_photo, on_summary, width=None, on_hold=None,
+                 height=None):
         self.page, self.cards, self.st, self.tc = page, cards, settings, tier_color
         self.open_photo, self.on_summary, self.on_hold = open_photo, on_summary, on_hold
         self.n = len(cards)
         W = width or (page.width if isinstance(getattr(page, "width", None), (int, float)) and page.width else 400)
         W = min(W, 520)
         self.W = W
-        self.cw = W * 0.6; self.ch = self.cw * 1.5
+        # The whole circle has to fit the space it's given, so the front card never slips under the buttons:
+        # the circle is 1.9 card-widths tall, so the card width comes from whichever is tighter.
+        self.cw = W * 0.6
+        if isinstance(height, (int, float)) and height > 0:
+            self.cw = max(150, min(self.cw, height / 1.9))
+        self.ch = self.cw * 1.5
         # ring width for this many cards (on a 540-wide screen): small batches sit closer so every card shows
         ring = {1: 0, 2: 0, 3: 230, 4: 240, 5: 330}.get(self.n, 420 if self.n <= 8 else 460)
-        self.R = W * ring / 540; self.lift = self.cw * 0.44
-        self.H = self.ch + self.lift + self.cw * 0.25
+        self.R = W * ring / 540 * min(1.0, self.cw / (W * 0.6) * 1.1); self.lift = self.cw * 0.30
+        self.H = self.ch + self.lift + self.cw * 0.10
         self.cx = W / 2; self.cy = self.H - self.ch / 2 - 6
         self.pos = 0
         self.faces, self.backs, self.boxes, self.dims = [], [], [], []
@@ -303,19 +309,16 @@ class CardCircle:
                               clip_behavior=ft.ClipBehavior.NONE)
         self.dots = ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=6)
         self.view = ft.Column([
-            ft.Text("You have a Good Eye", size=24, weight=ft.FontWeight.BOLD, color=TXT,
+            ft.Text("You have a Good Eye", size=22, weight=ft.FontWeight.BOLD, color=TXT,
                     text_align=ft.TextAlign.CENTER),
             ft.Text(f"Here {'are' if self.n != 1 else 'is'} your {self.n} polished photo{'s' if self.n != 1 else ''}", color=SUB, text_align=ft.TextAlign.CENTER),
-            ft.Container(height=8),
             ft.GestureDetector(content=self.stack, on_horizontal_drag_end=self.swipe),
             self.dots,
-            ft.Text("Swipe to turn the circle", color=TXT, weight=ft.FontWeight.W_600, text_align=ft.TextAlign.CENTER),
-            ft.Text("Tap the front card to open it. Hold a card to save or delete it.", color=SUB, size=13,
+            ft.Text("Swipe to turn. Tap the front card to open it, hold it to save or delete.", color=SUB, size=12,
                     text_align=ft.TextAlign.CENTER),
-            ft.Container(ft.Text("Cards you don't save are deleted when you leave. Your original photos stay.",
-                                 color="#FFC440", size=13, text_align=ft.TextAlign.CENTER),
-                         padding=ft.Padding.symmetric(horizontal=16)),
-        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+            ft.Text("Cards you don't save are deleted when you leave.", color="#FFC440", size=12,
+                    text_align=ft.TextAlign.CENTER),
+        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=6, scroll=ft.ScrollMode.AUTO, expand=True)
         self.layout(first=True)
         self._task = None
 

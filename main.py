@@ -303,20 +303,18 @@ async def main(page: ft.Page):
 
     def tips_hint():
         """A one-time pointer to the Settings tab, where shooting tips can be turned off."""
-        box = ft.Container(padding=ft.Padding.symmetric(vertical=10, horizontal=14), bgcolor="#262036",
+        box = ft.Container(padding=ft.Padding.symmetric(vertical=2, horizontal=12), bgcolor="#262036",
                            border=ft.Border.all(1, "#7C5CFF"), border_radius=14)
 
         def got_it(e):
             store.settings.tips_hint_seen = True; collection.save(store)
             box.visible = False; page.update()
         box.content = ft.Row([
-            ft.Icon(ft.Icons.LIGHTBULB, color="#FFC440"),
-            ft.Column([ft.Text("Tips show how to make each photo even better.", color=TXT, size=13),
-                       ft.Text("Don't want them? Turn them off in Settings, down here.", color=SUB, size=12)],
-                      spacing=2, expand=True),
-            ft.Column([ft.Icon(ft.Icons.SOUTH_EAST, color="#7C5CFF"),
-                       ft.TextButton("Got it", on_click=got_it)], spacing=0,
-                      horizontal_alignment=ft.CrossAxisAlignment.END)], spacing=10)
+            ft.Icon(ft.Icons.LIGHTBULB, color="#FFC440", size=18),
+            ft.Text("Tips are on. Turn them off in Settings, down here.", color=TXT, size=12, expand=True),
+            ft.Icon(ft.Icons.SOUTH_EAST, color="#7C5CFF", size=18),
+            ft.TextButton("Got it", on_click=got_it)], spacing=8,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER)
         return box
 
     def show_circle(k=0):
@@ -327,14 +325,18 @@ async def main(page: ft.Page):
             if k + 1 < len(groups):
                 show_circle(k + 1); return
             show(summary_view()); return
+        st = store.settings
+        hint = st.shooting_tips and not st.tips_hint_seen and any(getattr(c, "tip", None) for c in cards)
+        # room left for the circle itself: the screen less the top bar, tabs, Summary button, headings and hint
+        ph = page.height if isinstance(getattr(page, "height", None), (int, float)) and page.height else None
+        room = (ph - 24 - 100 - 80 - 84 - 52 - 62 - (54 if hint else 0) - 32) if ph else None
         circ = CardCircle(page, cards, store.settings, TIER_COLOR, open_photo, lambda: show(summary_view()),
-                          on_hold=on_hold)
+                          on_hold=on_hold, height=room)
         state["circle"] = circ; state["onscreen"] = cards
         refresh_status()
         parts = [circ.view, status_box,
                  big_button("See the summary", lambda e: leave_then(lambda: show(summary_view())))]
-        st = store.settings
-        if st.shooting_tips and not st.tips_hint_seen and any(getattr(c, "tip", None) for c in cards):
+        if hint:
             parts.insert(1, tips_hint())                # one time only: where to turn tips off
         show(ft.Column(parts, expand=True))
         circ.start()

@@ -16,10 +16,10 @@ jobs:
       - run: pip install -r requirements.txt flet-web==1.1.4 selenium
       - name: Run the app in a phone-sized browser and tap through it
         run: |
-          python tools/screen_check.py > app.log 2>&1 &
+          python -u tools/screen_check.py > app.log 2>&1 &
           for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8550 && break; sleep 2; done
           python tools/shoot.py screens || true
-          tail -80 app.log
+          tail -80 app.log; cp app.log screens/app.log
       - name: Keep the screenshots on the screens branch
         run: |
           cd screens
