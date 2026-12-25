@@ -186,6 +186,8 @@ def test_bonus_parts_add_up():
 
 def test_card_bonus_block():
     """The card shows BONUS +N with its parts; the parts add up to N."""
+    import pytest
+    pytest.importorskip("flet")                      # the online engine tests run without the screen library
     import sys, os
     sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
     from circle import bonus_block
