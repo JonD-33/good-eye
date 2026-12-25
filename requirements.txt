@@ -1,5 +1,6 @@
 flet==1.1.4
 flet-camera==1.1.4
+flet-audio==1.1.4
 pillow
 numpy
 pillow-heif

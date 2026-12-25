@@ -119,7 +119,7 @@ class Rating:
     finds: list = field(default_factory=list)      # things that earned bonus points
     problems: list = field(default_factory=list)   # what held it back, worst first
     placement: str | None = None                   # golden, thirds or centre: the strong spot the subject is nearest
-    dull: str | None = None                        # screen, clutter or plain: little to look at, so points off
+    dull: str | None = None                        # screen, clutter or plain: framing earns half, never points off
 
     # The score is out of 100: up to 60 points for how well the photo is taken (sharp focus, exposure,
     # clean detail, a level horizon, true colour), plus up to 40 for how you shot it. Those 40 are the
@@ -141,22 +141,22 @@ class Rating:
             place = (int(round(top * frac)), name)
         else:                                      # not quite on a strong spot, but close
             place = (int(round(20 * frac)), "near a strong spot")
+        if self.dull:                              # a plain scene: framing earns half (fewer points, never points off)
+            place = (int(round(place[0] * 0.5)), place[1])
         comp = [place] + [(v, CARD_NAME[f]) for f, v in COMPOSITION_FINDS.items() if f in self.finds]
         found = set(self.finds) | ({"Golden hour light"} if self.golden_hour else set())
         extra = [(v, CARD_NAME[f]) for f, v in EXTRA_FINDS.items() if f in found and f not in ("People", "Scenery")]
         subject = [(v, CARD_NAME[f]) for f, v in EXTRA_FINDS.items() if f in found and f in ("People", "Scenery")]
         out = capped([p for p in comp if p[0] > 0], COMPOSITION_CAP) + capped(extra, EXTRA_CAP) + \
-            capped(subject, 6)                     # people or scenery: what the photo is of
+            capped(subject, 8)                     # people or scenery: what the photo is of
         return sorted(out, key=lambda t: -t[0])
 
     @property
     def minus(self) -> list:
-        """(points, name) taken off, biggest first: blinks, cut-off faces, and little to look at."""
-        from .grading import DULL
+        """(points, name) taken off, biggest first: only eyes closed, a cut-off face or a blurry face.
+        A plain subject is never points off; it just earns fewer bonus points."""
         names = {"blink": "eyes closed", "face cut": "face cut off", "face focus": "face out of focus"}
         out = [(v, names[k]) for k, v in self.PENALTY.items() if k in self.problems]
-        if self.dull in DULL:
-            out.append((DULL[self.dull][1], DULL[self.dull][0]))
         return sorted(out, key=lambda t: -t[0])
 
     @property

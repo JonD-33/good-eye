@@ -15,6 +15,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Check flet-audio is the file we checked
+        shell: bash
+        run: |
+          pip download flet-audio==1.1.4 --no-deps --only-binary=:all: -d fa_check
+          echo "b0a1495cb21a6cd27bf0e1da1f26c6157a12c11889cfda4cda5aafd17782b6cd  fa_check/flet_audio-1.1.4-py3-none-any.whl" | sha256sum -c
+          rm -rf fa_check
       - run: pip install flet==1.1.4
       - run: flet build apk --yes --verbose --splash-color "#08090E" --splash-dark-color "#08090E"
       - name: Checksums
@@ -36,6 +42,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check flet-audio is the file we checked
+        shell: bash
+        run: |
+          pip download flet-audio==1.1.4 --no-deps --only-binary=:all: -d fa_check
+          echo "b0a1495cb21a6cd27bf0e1da1f26c6157a12c11889cfda4cda5aafd17782b6cd  fa_check/flet_audio-1.1.4-py3-none-any.whl" | sha256sum -c
+          rm -rf fa_check
       - run: pip install flet==1.1.4
       - run: flet build windows --yes --verbose
       - name: Checksums

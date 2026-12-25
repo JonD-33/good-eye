@@ -778,6 +778,7 @@ async def main(page: ft.Page):
             sw("Rarities and collecting", "rarities", "Turn it off to hide tiers and unlocks. Every filter stays available."),
             ft.Text("Photos", color=TXT, size=18, weight=ft.FontWeight.W_600),
             sw("Shooting tips", "shooting_tips", "Ideas to make each photo even better. Turn them off any time."),
+            sw("Shutter sound", "shutter_sound", "A click each time the camera takes a photo."),
             sw("Best of a burst", "blink_blur_check", "Marks the best shot when you took several near-same ones."),
             sw("Golden hour check", "golden_hour_check", "Uses the photo's own time and place, worked out on your phone."),
             ft.Text("Saved and shared photos are always plain photos, never cards.", color=SUB, size=12),
@@ -875,8 +876,25 @@ async def main(page: ft.Page):
             await asyncio.sleep(0.07)
             flash.opacity = 0; page.update()
 
+        click = None
+        if store.settings.shutter_sound:           # the shutter sound (assets/shutter.wav, made for Good Eye)
+            try:
+                import flet_audio as fa
+                click = fa.Audio(src="shutter.wav", volume=0.8)
+                page.services.append(click)
+            except Exception:
+                click = None
+
+        async def snap_sound():
+            try:
+                await click.play()
+            except Exception:
+                pass
+
         async def shoot(e):
             page.run_task(blink)
+            if click and store.settings.shutter_sound:
+                page.run_task(snap_sound)
             try:
                 data = await cam.take_picture()
             except Exception:
@@ -891,6 +909,8 @@ async def main(page: ft.Page):
 
         async def done(e):
             page.views.pop()
+            if click in page.services:
+                page.services.remove(click)
             if shots:
                 await add_paths(state["paths"] + shots)
             go_tab(0)

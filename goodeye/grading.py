@@ -22,7 +22,7 @@ EXTRA_FINDS = {
     "Golden hour light": 6, "Blue hour light": 5, "Sunset": 4, "Side light": 3, "Backlight": 3,
     "Color pop": 4, "Complementary colors": 3, "Vibrant color": 2,
     "Smile": 4, "Whole group": 4, "Looking at the camera": 3,
-    "People": 6, "Scenery": 5,
+    "People": 8, "Scenery": 7,
     "Full moon": 5, "Rainbow": 5,
 }
 PLACEMENT = {"golden": ("golden spiral", 24), "thirds": ("rule of thirds", 22), "centre": ("balanced center", 20)}
@@ -42,8 +42,9 @@ BONUS = {**COMPOSITION_FINDS, **EXTRA_FINDS}       # every find and its points
 POINTS = BONUS                                      # older name, used for the chips on an open card
 
 
-# Points off for a photo with little to look at (simple rules, no model): shown on the card, never hidden.
-DULL = {"screen": ("photo of a screen", 15), "clutter": ("busy, cluttered scene", 12), "plain": ("plain, little to see", 10)}
+# A plain scene (simple rules, no model) earns fewer bonus points for its framing. It is never shown as
+# points off: Good Eye never tells anyone a photo shouldn't have been taken.
+DULL = ("screen", "clutter", "plain")
 
 
 def subject_interest(a, people=None):

@@ -52,4 +52,4 @@ def _tb(self, *a, **kw):
 ft.TextButton.__init__ = _tb
 
 if __name__ == "__main__":
-    ft.run(main.main, view=ft.AppView.WEB_BROWSER, port=8550, assets_dir="assets")
+    ft.run(main.main, view=ft.AppView.WEB_BROWSER, port=8550, assets_dir=str(ROOT / "assets"))

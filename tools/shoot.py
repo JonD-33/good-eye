@@ -74,7 +74,7 @@ def shot(name, expect=None):
         results.append(f"{name}: {'OK' if ok else 'MISSING'} '{expect}'")
 
 
-def swipe(dx):
+def swipe(dx, mid=None):
     boxes = find("SCORE")
     small = [r for r in boxes if r[2] * r[3] < 0.4 * 502 * 774]
     b = max(small, key=lambda r: r[2] * r[3]) if small else [150, 300, 100, 100]
@@ -83,6 +83,8 @@ def swipe(dx):
     for i in range(1, 11):
         mouse("mouseMoved", x + dx * i / 10, y, 1); time.sleep(0.02)
     mouse("mouseReleased", x + dx, y)
+    if mid:                                     # catch the ring while it turns, with the track and glitter
+        time.sleep(0.2); d.save_screenshot(os.path.join(OUT, mid + ".png"))
     time.sleep(2)
 
 
@@ -97,7 +99,7 @@ shot("01-circle", "You have a Good Eye")
 tap("SCORE", "largest"); shot("02-open-card", "Back to the circle")
 tap("Tap photo to open"); shot("03-photo-alone", "Back to card")
 tap("Back to card"); tap("Back to the circle"); shot("04-back-to-circle", "Swipe to turn")
-swipe(-220); shot("05-after-swipe", "Swipe to turn")
+swipe(-220, "05a-turning"); shot("05-after-swipe", "Swipe to turn")
 tap("SCORE", "largest"); shot("06-open-after-swipe", "Back to the circle")
 tap("Back to the circle")
 tap("See the summary"); shot("07-summary-asks", "Delete these")

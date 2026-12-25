@@ -11,6 +11,7 @@ import os
 import random
 import tempfile
 import flet as ft
+import flet.canvas as cv
 from PIL import Image
 
 PREVIEW_PX = 1440     # cards show a smaller copy, still sharp on a high definition screen, and light on memory
@@ -261,18 +262,21 @@ class CardCircle:
         W = width or (page.width if isinstance(getattr(page, "width", None), (int, float)) and page.width else 400)
         W = min(W, 520)
         self.W = W
-        # The whole circle has to fit the space it's given, so the front card never slips under the buttons:
-        # the circle is 1.9 card-widths tall, so the card width comes from whichever is tighter.
-        self.cw = W * 0.6
+        # Same shape as the approved ring (anim-card-circle-6): a big front card about 59% of the screen wide,
+        # a tilted ring wider than the screen so the side cards peek in from the edges, and card backs showing
+        # at the top in the gaps. The whole ring is about 2 card-widths tall, so on a short screen the cards
+        # shrink to fit and never slip under the buttons.
+        self.cw = W * 0.59
         if isinstance(height, (int, float)) and height > 0:
-            self.cw = max(150, min(self.cw, height / 1.9))
+            self.cw = max(150, min(self.cw, (height - 16) / 1.975))
         self.ch = self.cw * 1.5
-        # ring width for this many cards (on a 540-wide screen): small batches sit closer so every card shows
-        ring = {1: 0, 2: 0, 3: 230, 4: 240, 5: 330}.get(self.n, 420 if self.n <= 8 else 460)
-        self.R = W * ring / 540 * min(1.0, self.cw / (W * 0.6) * 1.1); self.lift = self.cw * 0.30
-        self.H = self.ch + self.lift + self.cw * 0.10
-        self.cx = W / 2; self.cy = self.H - self.ch / 2 - 6
+        self.R = self.cw * 1.31                   # 420 on the 320-wide cards of the mockup
+        self.lift = self.cw * 0.44                # how much higher the back of the ring sits
+        self.slots = max(self.n, 7)               # a small batch still fills a ring of 7, with card backs behind
+        self.H = self.cw * 1.975 + 16
+        self.cx = W / 2; self.cy = self.cw * 1.165 + 8
         self.pos = 0
+        self.spread = 0.0
         self.faces, self.backs, self.boxes, self.dims = [], [], [], []
         for i, c in enumerate(cards):
             face = silver_frame(card_face(c, settings, tier_color, self.cw * 0.944), self.cw, self.ch)
@@ -286,6 +290,15 @@ class CardCircle:
                                on_click=lambda e, i=i: self.tap(i),
                                on_long_press=lambda e, i=i: self.hold(i))
             self.faces.append(face); self.backs.append(back); self.boxes.append(box); self.dims.append(dim)
+        # card backs that fill the far side of the ring when a batch has fewer than 7 photos (not tappable)
+        self.extra = []
+        for k in range(self.slots - self.n):
+            back = ft.Image(src="card_back.png", width=self.cw, height=self.ch, fit=ft.BoxFit.FILL)
+            dim = ft.Container(width=self.cw, height=self.ch, bgcolor="#0A0A16", opacity=0.3)
+            self.extra.append(ft.Container(ft.Stack([back, dim], width=self.cw, height=self.ch),
+                                           width=self.cw, height=self.ch, ignore_interactions=True,
+                                           animate_position=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT),
+                                           animate_scale=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT)))
         self.glow = ft.Container(width=self.cw * 1.1, height=self.ch * 1.05, left=self.cx - self.cw * 0.55,
                                  top=self.cy - self.ch * 0.525, border_radius=self.cw,
                                  shadow=ft.BoxShadow(blur_radius=90, spread_radius=10, color="#557C5CFF"),
@@ -294,19 +307,24 @@ class CardCircle:
                                animate_opacity=ft.Animation(700, ft.AnimationCurve.EASE_IN_OUT))
                        for _ in range(8)]
         self.spark_boxes = [ft.Container(s, left=0, top=0) for s in self.sparks]
-        # glitter that streams round a glowing track while the ring turns
+        # a glowing track round the ring, with glitter streaming along it while the ring turns
+        self.ty, self.tr = self.cy + self.cw * 0.44, self.cw * 0.47
+        track = [cv.Oval(self.cx - self.R, self.ty - self.tr, self.R * 2, self.tr * 2,
+                         paint=ft.Paint(color=c, stroke_width=w, style=ft.PaintingStyle.STROKE))
+                 for c, w in (("#2E9682FF", 9), ("#5A9682FF", 4), ("#C8B4A0FF", 1.5))]
+        self.track = cv.Canvas(track, width=W, height=self.H, left=0, top=0, opacity=0,
+                               animate_opacity=ft.Animation(400, ft.AnimationCurve.EASE_OUT))
         self.trail = []
-        for k in range(18):
-            q = k / 18 * 2 * math.pi
-            tx = self.cx + math.sin(q) * self.R * 0.9
-            ty = self.cy + self.ch * 0.42 - (1 - math.cos(q)) * self.lift * 0.6
-            ic = ft.Icon(ft.Icons.AUTO_AWESOME, size=10 + (k * 7) % 12,
-                         color=["white", "#FFF0BE", "#C8E6FF", "#D2B4FF"][k % 4], opacity=0,
+        for k in range(26):
+            q = k / 26 * 2 * math.pi
+            ic = ft.Icon(ft.Icons.AUTO_AWESOME, size=8 + (k * 7) % 12,
+                         color=["#FFF0BE", "#C8E6FF", "white", "#D2B4FF"][k % 4], opacity=0,
                          animate_opacity=ft.Animation(300, ft.AnimationCurve.EASE_OUT))
-            self.trail.append(ft.Container(ic, left=tx - 8, top=ty - 8,
+            self.trail.append(ft.Container(ic, left=self.cx + math.sin(q) * self.R - 8,
+                                           top=self.ty + math.cos(q) * self.tr - 8,
                                            animate_position=ft.Animation(SPEED, ft.AnimationCurve.EASE_IN_OUT)))
-        self.stack = ft.Stack([self.glow, *self.trail, *self.boxes, *self.spark_boxes], width=W, height=self.H,
-                              clip_behavior=ft.ClipBehavior.NONE)
+        self.stack = ft.Stack([self.glow, self.track, *self.trail, *self.extra, *self.boxes, *self.spark_boxes],
+                              width=W, height=self.H, clip_behavior=ft.ClipBehavior.NONE)
         self.dots = ft.Row(alignment=ft.MainAxisAlignment.CENTER, spacing=6)
         self.view = ft.Column([
             ft.Text("You have a Good Eye", size=22, weight=ft.FontWeight.BOLD, color=TXT,
@@ -323,25 +341,41 @@ class CardCircle:
         self._task = None
 
     # ---------- placing the cards on the ring ----------
+    def place(self, d, box):
+        """Puts a card d slots from the front: x, y, size and which side faces you. Returns its depth."""
+        a = d * 2 * math.pi / self.slots
+        z = math.cos(a)
+        k = self.spread                            # 0: piled up in the middle, 1: the full ring (it fans out on arrival)
+        x = self.cx + math.sin(a) * self.R * (1.0 if z > 0 else 1.0 + 0.12 * (-z)) * k   # back of the ring is narrower
+        y = self.cy - (1 - z) * self.lift * k      # tilted ring: back of the circle higher, front lower
+        box.left = x - self.cw / 2; box.top = y - self.ch / 2
+        box.scale = (0.38 + 0.62 * ((z + 1) / 2) ** 2) * (0.3 + 0.7 * k)   # back cards smaller, front card full size
+        return z
+
+    def offset(self, i):
+        """How many slots card i sits from the front, from -n/2 up."""
+        return (round(i - self.pos) + self.n // 2) % self.n - self.n // 2
+
     def layout(self, first=False):
         order = []
-        for i, box in enumerate(self.boxes):     # every card in the batch sits on the ring, evenly spaced
-            a = (i - self.pos) * 2 * math.pi / self.n
-            z = math.cos(a)
-            x = self.cx + math.sin(a) * self.R * (1.0 if z > 0 else 1.0 + 0.12 * (-z))
-            y = self.cy - (1 - z) * self.lift
-            sc = 0.38 + 0.62 * ((z + 1) / 2) ** 2
-            squash = 0.5 + 0.5 * abs(z)
-            if self.n == 1:
-                x, y, sc, squash, z = self.cx, self.cy, 1, 1, 1
-            box.left = x - self.cw / 2; box.top = y - self.ch / 2
-            box.scale = sc                       # one even scale: back cards smaller, front card full size
+        used = set()
+        for i, box in enumerate(self.boxes):
+            d = self.offset(i); used.add(d)
+            z = self.place(d, box)
             facing = z > -0.05
             box.content.controls[0] = self.faces[i] if facing else self.backs[i]
             self.dims[i].opacity = 0 if z > 0.97 else min(0.85 if facing else 0.3, 0.6 * max(0, 1 - z) ** 0.7)
             order.append((z, box))
+        if self.extra:                             # fill the far side of the ring with card backs
+            half = self.slots // 2
+            free = [d for d in sorted(range(-half, half + 1), key=lambda d: -abs(d)) if d not in used and abs(d) >= 2]
+            for d, box in zip(free, self.extra):
+                z = self.place(d, box); box.visible = True
+                order.append((z - 0.001, box))
+            for box in self.extra[len(free):]:
+                box.visible = False
         order.sort(key=lambda t: t[0])
-        self.stack.controls = [self.glow] + self.trail + [b for _, b in order] + self.spark_boxes
+        self.stack.controls = [self.glow, self.track] + self.trail + [b for _, b in order] + self.spark_boxes
         front = self.front()
         c = self.cards[front]
         col = self.tc.get(c.tier, "#7C5CFF") if self.st.rarities else "#7C5CFF"
@@ -374,11 +408,12 @@ class CardCircle:
             return
         self.pos += d
         self.layout()
+        self.track.opacity = 1
         for k, tb in enumerate(self.trail):      # glitter flows round in the turning direction
-            q = (k / len(self.trail) - self.pos * 0.25) * 2 * math.pi
-            tb.left = self.cx + math.sin(q) * self.R * 0.9 - 8
-            tb.top = self.cy + self.ch * 0.42 - (1 - math.cos(q)) * self.lift * 0.6 - 8
-            tb.content.opacity = 1 if math.cos(q) > -0.3 else 0.4
+            q = k / len(self.trail) * 2 * math.pi - self.pos * 2 * math.pi / self.slots * 1.6
+            tb.left = self.cx + math.sin(q) * self.R - 8
+            tb.top = self.ty + math.cos(q) * self.tr - 8
+            tb.content.opacity = 1 if math.cos(q) > -0.3 else 0.45
         self.page.update()
         try:
             self.page.run_task(self._fade_trail)
@@ -389,6 +424,7 @@ class CardCircle:
         await asyncio.sleep(SPEED / 1000)
         for tb in self.trail:
             tb.content.opacity = 0
+        self.track.opacity = 0
         self.page.update()
 
     def drag_start(self, e):
@@ -455,7 +491,23 @@ class CardCircle:
                 return
             await asyncio.sleep(0.7)
 
+    async def fan_out(self):
+        """The cards arrive piled up in the middle and spread out into the ring, as in the animation."""
+        await asyncio.sleep(0.25)
+        self.spread = 1.0
+        self.layout()
+        try:
+            self.page.update()
+        except Exception:
+            return
+        await self.shine()
+
     def start(self):
+        try:
+            self._task = self.page.run_task(self.fan_out); return
+        except Exception:
+            pass
+        self.spread = 1.0; self.layout()
         try:
             self._task = self.page.run_task(self.shine)
         except Exception:
