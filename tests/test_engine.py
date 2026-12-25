@@ -194,4 +194,7 @@ def test_card_bonus_block():
     col = bonus_block([(14, "rule of thirds"), (4, "layers of depth"), (4, "negative space")])
     head = col.controls[0].content
     assert head.value == "BONUS +22"
-    assert [c.content.value for c in col.controls[2:]] == ["+14 Rule of thirds", "+4 Layers of depth", "+4 Negative space"]
+    rows = [c.content.controls for c in col.controls[2:]]
+    assert [(r[0].content.value, r[1].value) for r in rows] == \
+        [("+14", "Rule of thirds"), ("+4", "Layers of depth"), ("+4", "Negative space")]
+    assert len({r[0].width for r in rows}) == 1          # one number column, so the words all start in line

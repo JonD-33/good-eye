@@ -107,20 +107,23 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
         head = f"BONUS +{total}"; hw = d.textlength(head, font=hf)
         def label(n):
             n = str(n).replace("good eye", "Good Eye"); return n[:1].upper() + n[1:]
-        rows = [f"+{p} {label(n)}" for p, n in parts]
-        bw = max([hw] + [d.textlength(t, font=pf) for t in rows])
+        nums = [f"+{p}" for p, _ in parts]; words = [label(n) for _, n in parts]
+        num_w = max(d.textlength(t, font=pf) for t in nums); gap_w = 12 * k   # numbers right-aligned, then one gap
+        bw = max([hw] + [num_w + gap_w + d.textlength(t, font=pf) for t in words])
         hh, gap, lh = 52 * k, 6 * k, 34 * k
-        top = cy - (hh + gap + lh * len(rows)) / 2
+        top = cy - (hh + gap + lh * len(words)) / 2
         x0 = ((cx + r) + (W - 16 * k)) / 2 - bw / 2
         _strip(im, [x0 - 10 * k, top, x0 + hw + 6 * k, top + hh - 8 * k], 225, int(30 * k))
         d = ImageDraw.Draw(im)
         d.text((x0, top + (hh - 8 * k) / 2 - 3 * k), head, font=hf, fill=(52, 200, 105), anchor="lm")
         d.line([(x0, top + hh - 4 * k), (x0 + hw, top + hh - 4 * k)], fill=(52, 200, 105), width=max(2, int(3 * k)))
-        for i, t in enumerate(rows):
+        for i, (nt, wt) in enumerate(zip(nums, words)):
             y = top + hh + gap + i * lh
-            _strip(im, [x0 - 10 * k, y, x0 + d.textlength(t, font=pf) + 6 * k, y + lh - 3 * k], 205, int(30 * k))
+            _strip(im, [x0 - 10 * k, y, x0 + num_w + gap_w + d.textlength(wt, font=pf) + 6 * k, y + lh - 3 * k],
+                   205, int(30 * k))
             d = ImageDraw.Draw(im)
-            d.text((x0, y + (lh - 3 * k) / 2), t, font=pf, fill=(184, 255, 208), anchor="lm")
+            d.text((x0 + num_w, y + (lh - 3 * k) / 2), nt, font=pf, fill=(184, 255, 208), anchor="rm")
+            d.text((x0 + num_w + gap_w, y + (lh - 3 * k) / 2), wt, font=pf, fill=(184, 255, 208), anchor="lm")
     d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(10, 9, 22), outline=col if not elite else (225, 220, 255),
               width=int(9 * k))
     d.text((cx, cy - 22 * k), "SCORE", font=_f("b", int(17 * k)), fill=(224, 222, 240), anchor="mm")

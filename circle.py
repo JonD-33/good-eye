@@ -89,8 +89,16 @@ def bonus_block(parts, k=1, size=14.5):
     rows.append(ft.Container(height=3 * k))
     if len(parts) > 6:                         # keep the card tidy; the hidden parts still count
         parts = parts[:5] + [(sum(p for p, _ in parts[5:]), f"from {len(parts) - 5} more")]
-    rows += [fade_strip(ft.Text(f"+{p} {label(n)}", size=size * k, weight=ft.FontWeight.BOLD, color="#B8FFD0",
-                                no_wrap=True), k) for p, n in parts]
+    # Two straight columns: the +numbers right-aligned on their last digit, one fixed gap, then the words,
+    # so every line's first capital starts at the same spot.
+    num_w = (len(f"+{max(p for p, _ in parts)}") * 0.64 + 0.1) * size * k
+    def part_row(p, n):
+        return ft.Row([ft.Container(ft.Text(f"+{p}", size=size * k, weight=ft.FontWeight.BOLD, color="#B8FFD0",
+                                            text_align=ft.TextAlign.RIGHT, no_wrap=True),
+                                    width=num_w, alignment=ft.Alignment(1, 0)),
+                       ft.Text(label(n), size=size * k, weight=ft.FontWeight.BOLD, color="#B8FFD0", no_wrap=True)],
+                      spacing=0.45 * size * k, tight=True)
+    rows += [fade_strip(part_row(p, n), k) for p, n in parts]
     return ft.Column(rows, spacing=1 * k, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START)
 
 
