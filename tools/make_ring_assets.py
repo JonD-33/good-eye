@@ -136,24 +136,52 @@ for k in range(4):
 
 # Dust specks drifting over the ring, looping every 6 s (each moves a whole number of widths per loop).
 def dust(path):
-    W2, H2 = 200, 400; frames = []
-    n = 40
+    """The drifting specks of the approved animation (anim-card-circle-6): each is three small, equal, separate
+    dots in a short diagonal line, rising to the right, drifting slowly and twinkling. Drawn at twice the
+    phone's size so the dots stay round and sharp; the app lays it behind the cards, never over them."""
+    W2, H2 = 800, 1000; frames = []
+    n = 48
     for f in range(n):
-        t = f / n * 6
+        u = f / n                                                  # one loop, so it repeats with no jump
         im = Image.new("RGBA", (W2, H2), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-        for k in range(18):
-            xx = (k * 89 + t / 6 * W2 * (1 + k % 3)) % W2
-            yy = (k * 151 - t / 6 * H2 * (1 + k % 2)) % H2
-            al = int(160 * (0.5 + 0.5 * math.sin(2 * math.pi * (1 + k % 3) * t / 6 + k)))
-            vx, vy = W2 * (1 + k % 3), -H2 * (1 + k % 2)          # its way across the screen, so the dots trail it
-            n_ = math.hypot(vx, vy); ux, uy = vx / n_, vy / n_
-            for j, fade in enumerate((1.0, 0.6, 0.3)):            # three dots in a short diagonal line, like the animation
-                px, py = xx - ux * j * 3.2, yy - uy * j * 3.2
-                d.ellipse([px - 1.1, py - 1.1, px + 1.1, py + 1.1], fill=(255, 255, 255, int(min(255, al * 1.4) * fade)))
+        for k in range(16):
+            xx = (k * 137 + u * W2 * (1 + k % 2)) % W2
+            yy = (k * 263 - u * H2 * (1 + k % 2)) % H2
+            al = int(150 + 90 * math.sin(2 * math.pi * (u * (1 + k % 3)) + k))
+            for j in range(3):                                     # three equal dots, up and to the right
+                px, py = xx + j * 6.0, yy - j * 6.0
+                d.ellipse([px - 2.0, py - 2.0, px + 2.0, py + 2.0], fill=(255, 255, 255, al))
         frames.append(im)
-    save_anim(frames, path, 150)
+    save_anim(frames, path, 125)
 
 
+def burst(path, size=640):
+    """The light behind the first Masterpiece card: soft rays spreading out from the middle, in violet and gold,
+    with a glow at the centre, so it reads as a special unlock. The app turns it slowly."""
+    from PIL import ImageFilter
+    rays = 16
+    cx = cy = size / 2
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ray = Image.new("RGBA", (size, size), (0, 0, 0, 0)); d = ImageDraw.Draw(ray)
+    for k in range(rays):
+        a0 = k / rays * 2 * math.pi
+        half = math.pi / rays * (0.42 if k % 2 else 0.26)
+        pts = [(cx, cy)] + [(cx + math.cos(a0 + t) * size, cy + math.sin(a0 + t) * size) for t in (-half, half)]
+        d.polygon(pts, fill=(190, 160, 255, 130) if k % 2 else (255, 225, 150, 115))
+    fade = Image.new("L", (size, size), 0); fd = ImageDraw.Draw(fade)
+    for r in range(int(size / 2), 0, -2):                          # rays fade out towards the edge
+        fd.ellipse([cx - r, cy - r, cx + r, cy + r], fill=int(255 * (1 - r / (size / 2)) ** 1.3))
+    ray.putalpha(Image.fromarray((np.asarray(ray.getchannel("A"), np.float32) *
+                                  np.asarray(fade, np.float32) / 255).astype("uint8")))
+    im.alpha_composite(ray.filter(ImageFilter.GaussianBlur(3)))
+    glow = Image.new("RGBA", (size, size), (0, 0, 0, 0)); gd = ImageDraw.Draw(glow)
+    r = size * 0.2
+    gd.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(200, 180, 255, 170))
+    im.alpha_composite(glow.filter(ImageFilter.GaussianBlur(size * 0.08)))
+    im.save(path, quality=85)
+
+
+burst(OUT / "burst.webp")
 dust(OUT / "dust.webp")
 for name, col in (("white", (255, 255, 255)), ("gold", (255, 240, 190)), ("blue", (200, 230, 255)),
                   ("violet", (210, 180, 255))):

@@ -295,6 +295,81 @@ def glinting(frame, tall=False):
     return ft.Stack([frame, glint])
 
 
+def card_picture_file(c, st, aspect=None, width=1080):
+    """The whole card drawn as a picture (saved in the app's temporary folder), with its photo's box on the card
+    (0 to 1). Pictures keep their size and layout on every phone, which widgets don't always do."""
+    from goodeye import cardimage
+    tier = c.tier if st.rarities else "Quartz"
+    key = abs(hash((str(c.output), os.path.getmtime(c.output) if os.path.exists(str(c.output)) else 0, tier, c.after,
+                    repr(getattr(c, "parts", None)), repr(getattr(c, "guides", None)), aspect, width,
+                    getattr(st, "card_back", None))))
+    folder = os.path.join(tempfile.gettempdir(), "goodeye_cards"); os.makedirs(folder, exist_ok=True)
+    out = os.path.join(folder, f"{key}.jpg")
+    im = cardimage.render(guided(c), tier, c.after, c.before, None, width, back=getattr(st, "card_back", None),
+                          parts=getattr(c, "parts", None), changes=list(getattr(c, "changes", None) or [])[:3],
+                          aspect=aspect)
+    box = im.info.get("photo_box", (0.08, 0.06, 0.84, 0.5))
+    if not os.path.exists(out):
+        im.save(out, quality=92)
+    return out, im.width, im.height, box
+
+
+def card_picture(c, st, width, on_photo=None, on_card=None, aspect=None, hint=True):
+    """A card as one picture at an exact size, with the light running round its silver edge. Tapping the photo
+    opens it full screen; tapping anywhere else on the card calls on_card (to open the card close up)."""
+    src, pw, ph, (bx, by, bw, bh) = card_picture_file(c, st, aspect)
+    H = width * ph / pw
+    layers = [ft.Container(ft.Image(src=src, width=width, height=H, fit=ft.BoxFit.FILL, gapless_playback=True),
+                           width=width, height=H, left=0, top=0, on_click=on_card)]
+    glint = ft.Image(src="ring/gleam_tall.webp" if H > width * 1.2 else "ring/gleam.webp", width=width, height=H,
+                     fit=ft.BoxFit.FILL, gapless_playback=True)
+    layers.append(ft.Container(glint, width=width, height=H, left=0, top=0, ignore_interactions=True))
+    zone = ft.Container(width=width * bw, height=H * bh, left=width * bx, top=H * by, on_click=on_photo,
+                        alignment=ft.Alignment(1, 1), padding=8)
+    if hint and on_photo:
+        zone.content = ft.Container(ft.Text("Tap photo to open", color="white", size=12), bgcolor="#B30A0C14",
+                                    padding=ft.Padding.symmetric(vertical=4, horizontal=10))
+    layers.append(zone)
+    return ft.Stack(layers, width=width, height=H)
+
+
+def card_extras(c, st):
+    """What goes under an open card: golden hour, what scored well and how to make it even better."""
+    extra = []
+    if getattr(c, "golden_hour", None):
+        extra.append(ft.Container(ft.Text("Golden hour", color="#FFC440", size=13, weight=ft.FontWeight.W_600),
+                                  bgcolor="#14100A", padding=ft.Padding.symmetric(vertical=4, horizontal=10)))
+    parts = [tuple(x) for x in (getattr(c, "parts", None) or [])]
+    if parts:
+        chips = [ft.Container(ft.Text(f"{n[:1].upper() + n[1:]}  +{p}", size=12, color="#C8F5DA"), bgcolor="#173527",
+                              padding=ft.Padding.symmetric(vertical=3, horizontal=8)) for p, n in parts]
+        extra.append(ft.Container(ft.Column([ft.Text("What scored well", color=TXT, size=13, weight=ft.FontWeight.W_600),
+                                             ft.Row(chips, wrap=True, spacing=6, run_spacing=6)], spacing=6),
+                                  bgcolor="#151720", padding=10))
+    tips = getattr(c, "tips", None) or ([c.tip] if getattr(c, "tip", None) else [])
+    if st.shooting_tips and tips:
+        extra.append(ft.Container(ft.Column([ft.Text("How to make it even better", color=TXT, size=13,
+                                                     weight=ft.FontWeight.W_600),
+                                             *[ft.Row([ft.Icon(ft.Icons.LIGHTBULB, color="#FFC440", size=16),
+                                                       ft.Text(t, color=SUB, size=13, expand=True)], spacing=6,
+                                                      vertical_alignment=ft.CrossAxisAlignment.START)
+                                               for t in tips[:3]]], spacing=6),
+                                  bgcolor="#222434", padding=10))
+    return extra
+
+
+def open_card_view(page, c, st, open_photo, on_back, back_label="‹ Back"):
+    """The card on its own, close up: the whole photo in its real shape, the score and the bonus list, then what
+    scored well. Tapping the photo opens it full screen."""
+    W = page.width if isinstance(getattr(page, "width", None), (int, float)) and page.width else 400
+    w = min(W, 520) - 24
+    pic = card_picture(c, st, w, on_photo=lambda e: open_photo(c.output, getattr(c, "guides", None)))
+    return ft.View(route="/card", bgcolor="#0B0C11", padding=12, controls=[
+        ft.Row([ft.TextButton(back_label, on_click=lambda e: on_back())]),
+        ft.Column([pic, *[ft.Container(x, width=w) for x in card_extras(c, st)]], scroll=ft.ScrollMode.AUTO,
+                  expand=True, spacing=10, horizontal_alignment=ft.CrossAxisAlignment.CENTER)])
+
+
 RING_SLOTS = 7          # the approved ring: a front card, two side cards, two off-screen, two backs at the top
 TURN = 300              # ms for one turn: quick, so a swipe answers at once
 
@@ -389,8 +464,9 @@ class CardCircle:
         self.sparkles = overlay("ring/sparks_0.webp", width=self.cw * 1.4, height=self.ch * 1.4,
                                 left=self.cx - self.cw * 0.7, top=self.cy - self.ch * 0.7, opacity=0,
                                 animate_opacity=ft.Animation(400, ft.AnimationCurve.EASE_OUT))
-        self.dust = overlay("ring/dust.webp", width=W, height=self.H, left=0, top=0, opacity=0,
-                            animate_opacity=ft.Animation(800, ft.AnimationCurve.EASE_OUT))
+        self.dust = ft.Container(ft.Image(src="ring/dust.webp", fit=ft.BoxFit.COVER, gapless_playback=True),
+                                 width=W, height=self.H, left=0, top=0, opacity=0, ignore_interactions=True,
+                                 animate_opacity=ft.Animation(800, ft.AnimationCurve.EASE_OUT))   # behind the cards
         # while turning: a glowing track round the ring, and glitter streaming along it
         self.ty, self.tr = self.cy + self.cw * 0.44, self.cw * 0.47
         track = [cv.Oval(self.cx - self.R, self.ty - self.tr, self.R * 2, self.tr * 2,
@@ -459,8 +535,8 @@ class CardCircle:
                 box.content.controls[1].opacity = min(0.3, 0.6 * max(0, 1 - z) ** 0.7)
             order.append((z, box))
         order.sort(key=lambda t: t[0])
-        self.stack.controls = ([self.glow, self.track] + self.trail + [b for _, b in order]
-                               + [self.gleam, self.sparkles, self.dust])
+        self.stack.controls = ([self.glow, self.track, self.dust] + self.trail + [b for _, b in order]
+                               + [self.gleam, self.sparkles])          # the drifting specks never cross a card
         front = self.front()
         c = self.cards[front]
         col = self.tc.get(c.tier, "#7C5CFF") if self.st.rarities else "#7C5CFF"
@@ -627,13 +703,10 @@ class CardCircle:
     # ---------- full screen card, then full screen photo ----------
     def open_card(self, i):
         c = self.cards[i]
-        w = min(self.W, 520) - 24
-        big = silver_frame(card_face(c, self.st, self.tc, w * 0.944, on_photo=lambda e, c=c: self.open_photo(c.output, getattr(c, "guides", None)),
-                                     big=True), w, None)
-        view = ft.View(route="/card", bgcolor="#0B0C11", padding=12, controls=[
-            ft.Row([ft.TextButton("‹ Back to the circle", on_click=lambda e: self.close_card())]),
-            ft.Column([glinting(big, tall=True)], scroll=ft.ScrollMode.AUTO, expand=True,
-                      horizontal_alignment=ft.CrossAxisAlignment.CENTER)])
+        try:
+            view = open_card_view(self.page, c, self.st, self.open_photo, self.close_card, "‹ Back to the circle")
+        except Exception:                          # the photo is gone: nothing to open
+            return
         self.page.views.append(view)
         self.page.update()
 

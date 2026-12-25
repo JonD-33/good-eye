@@ -125,6 +125,7 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
         _star(d, x + tw + (30 + s * 34) * k * hs, y + 24 * k * hs + (1 - hs) * 20 * k, 14 * k * hs, (255, 255, 255))
     py = int(100 * k)
     im.paste(ph, (int(x), py))                          # the photo sits straight on the card
+    photo_box = (x / W, py / H, pw / W, phh / H)        # where the photo is, 0 to 1 of the card, for taps on it
     r = 58 * k; cx = x + r
     nrows = len(parts) + len(minus or [])
     cy = py + phh + max(86 * k, 34 * k + (52 + 6 + 34 * nrows) * k / 2)
@@ -180,6 +181,7 @@ def render(photo_path, tier: str, score: int, before: int | None = None, icon_pa
         d = ImageDraw.Draw(im)
         d.text((x, ly), t, font=lf, fill=TXT, anchor="lm")
         ly += 44 * k; lf = _f("r", int(22 * k))
+    im.info["photo_box"] = photo_box
     return im
 
 

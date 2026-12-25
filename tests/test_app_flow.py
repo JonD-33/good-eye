@@ -50,8 +50,9 @@ def test_main_flow(tmp_path, monkeypatch):
         assert [d.width for d in dots.controls] == [22, 10, 10]
         boxes["card0"].on_click(None)                           # tap the front card: full screen card
         assert len(page.views) == 1 and page.views[-1].route == "/card"
-        card = page.views[-1].controls[1].controls[0].controls[0]   # glint stack -> silver frame -> card -> column
-        photo = card.content.content.controls[1].content         # photo (inside its padding)
+        card = page.views[-1].controls[1].controls[0]            # the card, drawn as one picture
+        assert card.width and card.height and card.height > card.width   # an exact size: the whole card shows
+        photo = card.controls[-1]                                # the tap area over the photo
         photo.on_click(None)                                    # tap the photo: the photo itself
         assert len(page.views) == 2 and page.views[-1].route == "/photo"
         page.views[-1].controls[0].controls[0].on_click(None)   # back to the card
@@ -232,12 +233,17 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
         shutter = bar.controls[1]
         await shutter.on_click(None); await shutter.on_click(None)
         assert bar.controls[0].content.value == "2 taken"        # the count on the left
-        top = view.controls[0].controls[-1].content              # flash on the top left, camera switch top right
-        flip = top.controls[2]                                   # switch to the front camera and back again
+        right = bar.controls[2].content                          # sound, camera switch and Done, bottom right
+        sound, flip = right.controls[0], right.controls[1]
+        was = app.collection.load().settings.shutter_sound
+        sound.on_click(None)                                     # the shutter sound turns off, and is remembered
+        assert app.collection.load().settings.shutter_sound is (not was)
+        sound.on_click(None)
+        assert bar.controls[0].content.value == "2 taken"
         assert flip.visible
         await flip.on_click(None); await flip.on_click(None)
         assert opened == ["back", "front", "back"]
-        await bar.controls[2].content.on_click(None)             # Done, on the right
+        await right.controls[2].on_click(None)                   # Done, on the right
         home = page.controls[0].content.content
         assert home.controls[0].controls[0].visible is False     # no count line once photos are picked
         assert page.views == []

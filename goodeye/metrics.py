@@ -104,11 +104,29 @@ def subject_strength(im: Image.Image) -> float:
     grain) falls away, then the strong edges left are counted: a plain wall, sky, floor or a blurred shot
     has almost none, so its framing earns no points. 1 means a clear subject."""
     from PIL import ImageFilter
+    if is_blurry(im):                    # a blurred shot: there's something there, but nothing sharp to frame
+        return 0.0
     s = im.copy(); s.thumbnail((256, 256))
     g = np.asarray(s.convert("L").filter(ImageFilter.GaussianBlur(2)), dtype=np.float32)
     gy, gx = np.gradient(g)
     dens = float((np.hypot(gx, gy) > 6).mean())
     return float(np.clip((dens - 0.015) / 0.02, 0, 1))
+
+
+def is_blurry(im: Image.Image) -> bool:
+    """True when the photo has clear shapes but every edge is smeared (out of focus or shaken). The strongest
+    edges are measured at two sizes: in a sharp photo they're as steep close up as from afar, in a blurred one
+    they spread out. Photos with no strong shapes at all (a plain sky or wall) are not called blurry."""
+    a = im.copy(); a.thumbnail((512, 512))
+    g1 = np.asarray(a.convert("L").filter(ImageFilter.MedianFilter(3)), dtype=np.float32)
+    b = a.copy(); b.thumbnail((128, 128))
+    g2 = np.asarray(b.convert("L"), dtype=np.float32)
+    def top(g):
+        gy, gx = np.gradient(g)
+        v = np.sort(np.hypot(gx, gy).ravel())
+        return float(v[-max(1, v.size // 100):].mean())
+    far = top(g2)
+    return far > 8 and top(g1) / (far + 1e-6) < 0.42
 
 
 def _closest(p, lines):

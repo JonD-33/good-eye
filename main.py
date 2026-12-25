@@ -1,10 +1,12 @@
 """Good Eye app screens (Flet). Android first: everything fits a narrow phone."""
 from __future__ import annotations
 import asyncio
+import math
 import os
 import flet as ft
 from goodeye import session, filters, rarity, polish, collection
-from circle import CardCircle, tier_name, silver_frame, preview_of, card_bg, strip, card_face, glinting, ring_images
+from circle import (CardCircle, tier_name, silver_frame, preview_of, card_bg, strip, card_face, glinting, ring_images,
+                    card_picture, open_card_view)
 from goodeye import cardbacks
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
@@ -745,12 +747,44 @@ async def main(page: ft.Page):
                          text_align=ft.TextAlign.CENTER),
                  ft.Row([ft.Icon(ft.Icons.STAR, color="#D7C8FF", size=20) for _ in range(6)], spacing=3,
                         alignment=ft.MainAxisAlignment.CENTER)]
-        if best is not None:
-            face = card_face(best, store.settings, TIER_COLOR, w * 0.944,
-                             on_photo=lambda e, b=best: open_photo(b.output, getattr(b, "guides", None)))
-            frame = silver_frame(face, w, w * 1.5)
-            parts.append(ft.Container(glinting(frame), margin=ft.Margin.only(top=10, bottom=10),
-                                      shadow=ft.BoxShadow(blur_radius=60, spread_radius=6, color="#668C5CFF")))
+        if best is not None:                     # the card as one picture: the photo opens full screen, the rest of
+            def open_whole(e, b=best):           # the card opens the card on its own, close up
+                page.views.append(open_card_view(page, b, store.settings, open_photo, close_photo, "‹ Back"))
+                page.update()
+            try:
+                pic = card_picture(best, store.settings, w, aspect=1.5, hint=False,
+                                   on_photo=lambda e, b=best: open_photo(b.output, getattr(b, "guides", None)),
+                                   on_card=open_whole)
+                # light rays spreading out behind the card, turning slowly: a special unlock
+                big = w * 1.9
+                hpic = pic.height
+                rays = ft.Container(ft.Image(src="ring/burst.webp", width=big, height=big, fit=ft.BoxFit.CONTAIN),
+                                    width=big, height=big, left=(W - 32 - big) / 2, top=(hpic + 20 - big) / 2,
+                                    rotate=ft.Rotate(0), ignore_interactions=True,
+                                    animate_rotation=ft.Animation(6000, ft.AnimationCurve.LINEAR))
+                card_box = ft.Container(pic, left=(W - 32 - w) / 2, top=10,
+                                        shadow=ft.BoxShadow(blur_radius=60, spread_radius=6, color="#668C5CFF"))
+                parts.append(ft.Stack([rays, card_box], width=W - 32, height=hpic + 20,
+                                      clip_behavior=ft.ClipBehavior.NONE))
+
+                async def spin_rays():
+                    turn = 0.0
+                    for _ in range(300):              # stops once the screen is gone (update fails)
+                        turn += math.pi / 4
+                        rays.rotate = ft.Rotate(turn)
+                        try:
+                            rays.update()
+                        except Exception:
+                            return
+                        await asyncio.sleep(6)
+                try:
+                    page.run_task(spin_rays)
+                except Exception:
+                    pass
+                parts.append(ft.Text("Tap the photo to see it, or the card to open it", color=SUB, size=12,
+                                     text_align=ft.TextAlign.CENTER))
+            except Exception:
+                pass
         parts += [ft.Text("The top rating in Good Eye: 6 stars.", color=TXT, text_align=ft.TextAlign.CENTER),
                   big_button("See your cards", lambda e: show_circle(0))]
         return ft.Column(parts, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8,
@@ -926,7 +960,7 @@ async def main(page: ft.Page):
         import flet_camera as fc
         import time
         shots = []
-        taken = ft.Text("Take as many as you like", color="white", size=13)
+        taken = ft.Text("0 taken", color="white", size=13)
         cam = fc.Camera(expand=True, preview_enabled=True)
         note = ft.Text("", color="#FFC440", visible=False, text_align=ft.TextAlign.CENTER)
         flash = ft.Container(bgcolor="white", opacity=0, left=0, right=0, top=0, bottom=0, ignore_interactions=True,
@@ -939,13 +973,29 @@ async def main(page: ft.Page):
             flash.opacity = 0; page.update()
 
         click = None
-        if store.settings.shutter_sound:           # the shutter sound (assets/shutter.wav, made for Good Eye)
-            try:
-                import flet_audio as fa
-                click = fa.Audio(src="shutter.wav", volume=0.8)
-                page.services.append(click)
-            except Exception:
-                click = None
+
+        def load_click():
+            """The shutter sound (assets/shutter.wav, made for Good Eye), loaded once when it's on."""
+            nonlocal click
+            if click is None:
+                try:
+                    import flet_audio as fa
+                    click = fa.Audio(src="shutter.wav", volume=0.8)
+                    page.services.append(click)
+                except Exception:
+                    click = None
+        if store.settings.shutter_sound:
+            load_click()
+
+        def sound_tap(e):
+            """Turns the shutter sound on or off; Good Eye remembers it for the next time the camera opens."""
+            store.settings.shutter_sound = not store.settings.shutter_sound
+            collection.save(store)
+            if store.settings.shutter_sound:
+                load_click()
+            sound_btn.icon = ft.Icons.VOLUME_UP if store.settings.shutter_sound else ft.Icons.VOLUME_OFF
+            sound_btn.tooltip = "Shutter sound on" if store.settings.shutter_sound else "Shutter sound off"
+            page.update()
 
         async def snap_sound():
             try:
@@ -998,8 +1048,11 @@ async def main(page: ft.Page):
 
         shutter = ft.Container(width=76, height=76, border_radius=38, bgcolor="white",
                                border=ft.Border.all(5, "#7C5CFF"), on_click=shoot)
-        flip_btn = ft.IconButton(ft.Icons.CAMERASWITCH_OUTLINED, icon_color="white", icon_size=30,
+        flip_btn = ft.IconButton(ft.Icons.CAMERASWITCH_OUTLINED, icon_color="white", icon_size=26,
                                  tooltip="Switch camera", on_click=flip, visible=False)
+        sound_btn = ft.IconButton(ft.Icons.VOLUME_UP if store.settings.shutter_sound else ft.Icons.VOLUME_OFF,
+                                  icon_color="white", icon_size=24, on_click=sound_tap,
+                                  tooltip="Shutter sound on" if store.settings.shutter_sound else "Shutter sound off")
         # the flash: off, on for each photo, or left on as a light; a tap moves to the next
         flash_modes = [(fc.FlashMode.OFF, ft.Icons.FLASH_OFF, "Flash off"),
                        (fc.FlashMode.ALWAYS, ft.Icons.FLASH_ON, "Flash on"),
@@ -1022,17 +1075,18 @@ async def main(page: ft.Page):
                                   on_click=flash_tap)
         page.views.append(ft.View(route="/camera", bgcolor="black", padding=0, controls=[
             ft.Stack([cam, ft.Container(note, alignment=ft.Alignment(0, 0), padding=30), flash,
-                      # flash on the top left and the camera switch on the top right, over the picture
-                      ft.Container(ft.Row([flash_btn, ft.Container(expand=True), flip_btn]), left=8, right=8, top=36)],
+                      # the flash on the top left, over the picture
+                      ft.Container(ft.Row([flash_btn]), left=8, top=36)],
                      expand=True),
-            # the count on the left, the shutter in the middle, Done on the right; each side the same width,
-            # so the shutter stays centred
-            ft.Container(ft.Row([ft.Container(taken, width=110, alignment=ft.Alignment(-1, 0)), shutter,
-                                 ft.Container(ft.TextButton("Done", on_click=done), width=110,
-                                              alignment=ft.Alignment(1, 0))],
+            # the count on the left, the shutter in the middle; the sound, the camera switch and Done on the
+            # right. Each side is the same width, so the shutter stays centred
+            ft.Container(ft.Row([ft.Container(taken, width=140, alignment=ft.Alignment(-1, 0)), shutter,
+                                 ft.Container(ft.Row([sound_btn, flip_btn, ft.TextButton("Done", on_click=done)],
+                                                     spacing=0, tight=True, alignment=ft.MainAxisAlignment.END),
+                                              width=140, alignment=ft.Alignment(1, 0))],
                                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                                 vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                         padding=ft.Padding.symmetric(vertical=16, horizontal=20), bgcolor="black")]))
+                         padding=ft.Padding.symmetric(vertical=16, horizontal=12), bgcolor="black")]))
         page.update()
         try:
             cams = await cam.get_available_cameras()

@@ -489,7 +489,14 @@ def sunset(a, golden):
     gy, gx = np.gradient(g[top])
     smooth = float(np.hypot(gx, gy)[warm].mean()) < 6.0            # skies are gradients, not texture
     sky_bright = g[: n // 4].mean() > g[3 * n // 4:].mean()
-    return smooth and sky_bright
+    # a real sunset glows: its colour or brightness changes across the sky, or the sun is in it. An even warm
+    # colour is a wall, a desk or a floor
+    gt = g[top]
+    rows = [(float(gt[i][warm[i]].mean()), float(h[i][warm[i]].mean())) for i in range(n // 2) if warm[i].sum() > 20]
+    span = (max(r[0] for r in rows) - min(r[0] for r in rows) > 10 or
+            max(r[1] for r in rows) - min(r[1] for r in rows) > 0.02) if rows else False
+    sun = 0.001 < float((gt > 228).mean()) < 0.15
+    return smooth and sky_bright and (span or sun)
 
 
 def sky_quality(a):
@@ -532,13 +539,17 @@ def sky_quality(a):
     t2, b2 = t & ch[:q], b & ch[top - q:top]
     dh = abs(float(h[:q][t2].mean()) - float(h[top - q:top][b2].mean())) if t2.sum() > 50 and b2.sum() > 50 else 0.0
     grad = float(np.clip(dv / 0.25 + dh / 0.12, 0, 1))
-    plain = 0.35 * colour + 0.65 * grad * colour                   # a clear sky: rich colour, best with a gradient
+    if frac(blue) >= 0.3:                                          # a clear blue sky: rich colour, best with a gradient
+        plain = 0.35 * colour + 0.65 * grad * colour
+    else:                                                          # warm or purple skies change from top to bottom;
+        plain = 0.65 * grad * colour                               # an even warm colour is a wall or a desk
     bl, cl = frac(blue), frac(cloud | dark_cloud)
     sb = float(s[blue & m].mean()) if bl > 0 else 0.0
     sc = float(s[(cloud | dark_cloud) & m].mean()) if cl > 0 else 0.0
     clouds = float(np.clip(min(bl, cl) / 0.12, 0, 1) * np.clip((sb - sc - 0.15) / 0.2, 0, 1))
     spread = float(v[m].std())
-    drama = float(np.clip((spread - 0.12) / 0.12, 0, 1)) * float(cl > 0.15)
+    bright = frac(blue | pale | cloud)
+    drama = float(np.clip((spread - 0.12) / 0.12, 0, 1)) * float(cl > 0.15 and bright > 0.25)   # light breaking through
     quality = max(plain, clouds, drama * 0.9)
     return float(quality), bool(drama >= 0.6)
 

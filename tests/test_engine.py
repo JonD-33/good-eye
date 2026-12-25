@@ -265,3 +265,26 @@ def test_the_face_model_is_the_file_we_checked():
     from goodeye import faces
     with open(faces.YUNET, "rb") as fh:
         assert hashlib.sha256(fh.read()).hexdigest() == faces.YUNET_SHA256
+
+
+def _keyboard(blur):
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+    rng = np.random.default_rng(2)
+    im = Image.new("RGB", (800, 600), (150, 105, 70)); d = ImageDraw.Draw(im)     # a dark keyboard on a wood desk
+    d.rectangle([60, 180, 740, 520], fill=(40, 40, 44))
+    for r in range(5):
+        for c in range(14):
+            x, y = 80 + c * 46, 200 + r * 60; d.rectangle([x, y, x + 38, y + 50], fill=(70, 70, 76))
+    im = Image.fromarray(np.clip(np.asarray(im).astype(float) + rng.normal(0, 6, (600, 800, 3)), 0, 255).astype("uint8"))
+    return im.filter(ImageFilter.GaussianBlur(blur)) if blur else im
+
+
+def test_a_blurry_desk_earns_no_framing_sky_or_sunset():
+    from goodeye import metrics
+    names = [n for _, n in metrics.rate(_keyboard(7)).parts]
+    for n in ("golden spiral", "rule of thirds", "balanced center", "beautiful sky", "dramatic clouds",
+              "golden hour", "sunset", "sunrise"):
+        assert n not in names
+    sharp = [n for _, n in metrics.rate(_keyboard(0)).parts]
+    assert "golden hour" not in sharp and "beautiful sky" not in sharp     # a wood desk is not a sky
