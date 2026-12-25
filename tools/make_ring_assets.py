@@ -104,8 +104,8 @@ def gleam_loop(w, h, path):
     save_anim(frames, path, 75)
 
 
-gleam_loop(360, 540, OUT / "gleam.webp")           # the cards in the circle (2 by 3)
-gleam_loop(360, 800, OUT / "gleam_tall.webp")      # the open card, which is taller
+gleam_loop(240, 360, OUT / "gleam.webp")           # the cards in the circle (2 by 3)
+gleam_loop(240, 533, OUT / "gleam_tall.webp")      # the open card, which is taller
 
 
 # Sparkles twinkling round the front card: ten spots like the animation's, on a picture 1.4 times the card,
@@ -113,7 +113,8 @@ gleam_loop(360, 800, OUT / "gleam_tall.webp")      # the open card, which is tal
 def sparkles(seed, path):
     import random
     rnd = random.Random(seed)
-    cw, ch = 320, 480; W2, H2 = int(cw * 1.4), int(ch * 1.4); ox, oy = (W2 - cw) / 2, (H2 - ch) / 2
+    cw, ch = 210, 315; W2, H2 = int(cw * 1.4), int(ch * 1.4); ox, oy = (W2 - cw) / 2, (H2 - ch) / 2
+    ks = cw / 320                                   # kept small, so a phone plays it with little effort
     spots = []
     for _ in range(10):
         side = rnd.randrange(4); u = rnd.uniform(-0.5, 0.5)
@@ -121,7 +122,7 @@ def sparkles(seed, path):
         ux += rnd.uniform(-0.06, 0.06); uy += rnd.uniform(-0.04, 0.04)
         ph = rnd.uniform(0, 6.3); m = rnd.choice([2, 3, 4])
         col = [(255, 240, 190), (200, 230, 255), (255, 255, 255)][int(ph * 10) % 3]
-        spots.append((ox + (ux + 0.5) * cw, oy + (uy + 0.5) * ch, ph, m, rnd.uniform(7, 22), col))
+        spots.append((ox + (ux + 0.5) * cw, oy + (uy + 0.5) * ch, ph, m, rnd.uniform(7, 22) * ks, col))
     frames = []
     n = 32
     for f in range(n):
@@ -141,8 +142,8 @@ for k in range(4):
 
 # Dust specks drifting over the ring, looping every 6 s (each moves a whole number of widths per loop).
 def dust(path):
-    W2, H2 = 400, 800; frames = []
-    n = 80
+    W2, H2 = 200, 400; frames = []
+    n = 40
     for f in range(n):
         t = f / n * 6
         im = Image.new("RGBA", (W2, H2), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
@@ -150,9 +151,9 @@ def dust(path):
             xx = (k * 89 + t / 6 * W2 * (1 + k % 3)) % W2
             yy = (k * 151 - t / 6 * H2 * (1 + k % 2)) % H2
             al = int(160 * (0.5 + 0.5 * math.sin(2 * math.pi * (1 + k % 3) * t / 6 + k)))
-            d.ellipse([xx - 1.5, yy - 1.5, xx + 1.5, yy + 1.5], fill=(255, 255, 255, al))
+            d.ellipse([xx - 1, yy - 1, xx + 1, yy + 1], fill=(255, 255, 255, al))
         frames.append(im)
-    save_anim(frames, path, 75)
+    save_anim(frames, path, 150)
 
 
 dust(OUT / "dust.webp")
