@@ -114,19 +114,22 @@ def subject_strength(im: Image.Image) -> float:
 
 
 def is_blurry(im: Image.Image) -> bool:
-    """True when the photo has clear shapes but every edge is smeared (out of focus or shaken). The strongest
-    edges are measured at two sizes: in a sharp photo they're as steep close up as from afar, in a blurred one
-    they spread out. Photos with no strong shapes at all (a plain sky or wall) are not called blurry."""
+    """True when the photo has clear shapes but every edge is smeared (out of focus or shaken). At each of the
+    photo's strongest edges, seen from afar (a quarter-size copy), it checks how steep the same edge is close
+    up: in a sharp photo it's steeper close up, in a blurred one the edge has spread out. Photos with no strong
+    shapes at all (a plain sky or wall) are not called blurry."""
     a = im.copy(); a.thumbnail((512, 512))
-    g1 = np.asarray(a.convert("L").filter(ImageFilter.MedianFilter(3)), dtype=np.float32)
+    g1 = np.asarray(a.convert("L"), dtype=np.float32)
+    gy, gx = np.gradient(g1); near = np.hypot(gx, gy)
     b = a.copy(); b.thumbnail((128, 128))
     g2 = np.asarray(b.convert("L"), dtype=np.float32)
-    def top(g):
-        gy, gx = np.gradient(g)
-        v = np.sort(np.hypot(gx, gy).ravel())
-        return float(v[-max(1, v.size // 100):].mean())
-    far = top(g2)
-    return far > 8 and top(g1) / (far + 1e-6) < 0.42
+    gy, gx = np.gradient(g2); far = np.hypot(gx, gy)
+    if float(np.sort(far.ravel())[-max(1, far.size // 100):].mean()) <= 8:
+        return False
+    up = np.asarray(Image.fromarray(far).resize(a.size, Image.BILINEAR), dtype=np.float32)
+    strong = up > np.percentile(up, 95)
+    steep = np.asarray(Image.fromarray(near).filter(ImageFilter.MaxFilter(9)), dtype=np.float32)
+    return float(np.median(steep[strong] / (up[strong] + 1e-6))) < 1.15
 
 
 def _closest(p, lines):

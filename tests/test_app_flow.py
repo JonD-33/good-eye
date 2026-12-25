@@ -55,7 +55,11 @@ def test_main_flow(tmp_path, monkeypatch):
         photo = card.controls[-1]                                # the tap area over the photo
         photo.on_click(None)                                    # tap the photo: the photo itself
         assert len(page.views) == 2 and page.views[-1].route == "/photo"
-        page.views[-1].controls[0].controls[0].on_click(None)   # back to the card
+        viewer = page.views[-1].controls[1]                     # the photo, centred; holding it offers to share it
+        viewer.content.on_long_press_start(None)
+        assert "Share the photo" in str([r.content.controls[1].value for r in page.dialogs[-1].content.content.controls[1:3]])
+        page.pop_dialog()
+        page.views[-1].controls[0].content.controls[0].on_click(None)   # back to the card
         page.views[-1].controls[0].controls[0].on_click(None)   # back to the circle
         assert page.views == []
         # hold the front card and save it

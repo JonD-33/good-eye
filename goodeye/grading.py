@@ -539,6 +539,12 @@ def sky_quality(a):
     t2, b2 = t & ch[:q], b & ch[top - q:top]
     dh = abs(float(h[:q][t2].mean()) - float(h[top - q:top][b2].mean())) if t2.sum() > 50 and b2.sum() > 50 else 0.0
     grad = float(np.clip(dv / 0.25 + dh / 0.12, 0, 1))
+    # a real sky has colour: blue, or the warm and purple of dusk changing down the sky. Grey and white with no
+    # tint is a room (a screen, a wall, a keyboard), or an overcast sky, which earns nothing anyway
+    if frac(s <= 0.04) > 0.25:
+        return 0.0, False
+    if frac(bluish & (s > 0.04)) < 0.5 and not (frac(dusk) >= 0.25 and grad >= 0.4):
+        return 0.0, False
     if frac(blue) >= 0.3:                                          # a clear blue sky: rich colour, best with a gradient
         plain = 0.35 * colour + 0.65 * grad * colour
     else:                                                          # warm or purple skies change from top to bottom;

@@ -302,7 +302,8 @@ async def main(page: ft.Page):
         from goodeye import guides as gd
         lined = gd.guided_copy(path, guides) if guides else None
         img = ft.Image(src=lined or photo_src(path), fit=ft.BoxFit.CONTAIN, gapless_playback=True)
-        hint = ft.Text("Tap the photo to hide the guide" if lined else "", color=SUB, size=13)
+        hint = ft.Text("Tap to hide the guide, hold to share" if lined else "Hold the photo to share it", color=SUB,
+                       size=13)
         on = {"v": True}
 
         def flip(e):
@@ -310,12 +311,35 @@ async def main(page: ft.Page):
                 return
             on["v"] = not on["v"]
             img.src = lined if on["v"] else photo_src(path)
-            hint.value = "Tap the photo to hide the guide" if on["v"] else "Tap the photo to show the guide"
+            hint.value = "Tap to hide the guide, hold to share" if on["v"] else "Tap to show the guide, hold to share"
             page.update()
-        page.views.append(ft.View(route="/photo", bgcolor="black", controls=[
-            ft.Row([ft.TextButton("‹ Back to card", on_click=lambda e: close_photo()), hint],
-                   alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-            ft.InteractiveViewer(ft.GestureDetector(content=img, on_tap=flip), expand=True, max_scale=6)]))
+        def photo_menu(e):
+            """Holding the photo: share it on its own, or save it to the phone."""
+            def close():
+                try:
+                    page.pop_dialog()
+                except Exception:
+                    pass
+
+            def row(icon, color, label, fn):
+                return ft.Container(ft.Row([ft.Icon(icon, color=color), ft.Text(label, color=TXT, size=16,
+                                                                                 weight=ft.FontWeight.W_600)],
+                                           spacing=14), bgcolor=PANEL, border_radius=16, padding=16, on_click=fn)
+            page.show_dialog(ft.BottomSheet(ft.Container(ft.Column([
+                ft.Text("This photo", color=TXT, size=18, weight=ft.FontWeight.BOLD),
+                row(ft.Icons.SHARE, VIOLET, "Share the photo", lambda e: (close(), page.run_task(share_photo, path))),
+                row(ft.Icons.DOWNLOAD, CYAN, "Save to my phone", lambda e: (close(), page.run_task(save_to_phone, path))),
+                ft.Text("Just the polished photo, without the card or its guide lines.", color=SUB, size=12)],
+                spacing=10, tight=True), padding=20), bgcolor="#1A1C28", show_drag_handle=True))
+
+        W = page.width if isinstance(getattr(page, "width", None), (int, float)) and page.width else 400
+        H = page.height if isinstance(getattr(page, "height", None), (int, float)) and page.height else 800
+        box = ft.Container(img, width=W, height=max(200, H - 70), alignment=ft.Alignment(0, 0))   # centred
+        page.views.append(ft.View(route="/photo", bgcolor="black", padding=0, controls=[
+            ft.Container(ft.Row([ft.TextButton("‹ Back to card", on_click=lambda e: close_photo()), hint],
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN), padding=ft.Padding.symmetric(horizontal=8)),
+            ft.InteractiveViewer(ft.GestureDetector(content=box, on_tap=flip, on_long_press_start=photo_menu),
+                                 expand=True, max_scale=6)]))
         page.update()
 
     def close_photo():
