@@ -42,6 +42,11 @@ def click_at(x, y):
     ActionChains(d).move_by_offset(0, 0).perform()
     d.execute_script("""
       const el = document.elementFromPoint(arguments[0], arguments[1]);
+      const sem = el.closest && el.closest('flt-semantics');
+      if (sem && (sem.getAttribute('role') === 'button' || sem.querySelector('[role=button]') || el.closest('[role=button]'))) {
+        (el.closest('[role=button]') || sem).click();          // buttons answer a click on their accessibility node
+        return;
+      }
       for (const t of ['pointerdown','pointerup']) el.dispatchEvent(new PointerEvent(t, {clientX:arguments[0],
         clientY:arguments[1], bubbles:true, pointerType:'mouse', isPrimary:true, pointerId:1, buttons: t=='pointerdown'?1:0}));
     """, x, y)

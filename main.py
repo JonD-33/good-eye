@@ -413,6 +413,9 @@ async def main(page: ft.Page):
     body = ft.Container(expand=True)
 
     def show(ctrl):
+        for b in list(page.overlay):               # moving to another screen closes an open card or photo
+            if isinstance(b, ft.Container) and b.left == 0 and b.right == 0:
+                page.overlay.remove(b)
         body.content = ctrl; page.update()
 
     async def start(e):
@@ -849,9 +852,6 @@ async def main(page: ft.Page):
         """The Good Eye emblem and name: back to the first screen, where you pick photos."""
         while len(page.views) > 1:
             page.views.pop()
-        for b in list(page.overlay):               # close an open card or photo first
-            if isinstance(b, ft.Container) and b.left == 0 and b.right == 0:
-                page.overlay.remove(b)
         go_tab(0)
 
     app_bar = ft.AppBar(
