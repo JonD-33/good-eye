@@ -6,7 +6,7 @@ import os
 import flet as ft
 from goodeye import session, filters, rarity, polish, collection
 from circle import (CardCircle, tier_name, silver_frame, preview_of, card_bg, strip, card_face, glinting, ring_images,
-                    card_picture, open_card_view)
+                    card_picture, open_card_view, PEARL, ELITE_GLOW)
 from goodeye import cardbacks
 from goodeye import learn
 
@@ -396,7 +396,9 @@ async def main(page: ft.Page):
                  big_button("See the summary", lambda e: leave_then(lambda: show(summary_view())))]
         if hint:
             parts.insert(1, tips_hint())                # one time only: where to turn tips off
-        show(ft.Column(parts, expand=True), ring=True)
+        col = ft.Column(parts, expand=True)
+        show(col, ring=True)
+        circ.is_shown = lambda: body.content is col     # the sparkles stop once you leave the circle
         circ.start()
 
     # ---------- summary ----------
@@ -829,12 +831,30 @@ async def main(page: ft.Page):
         tiles = []
         for t in rarity.TIERS:                   # lowest to highest, left to right: Quartz first, Masterpiece last
             hidden = t == rarity.SECRET and n[t] == 0
+            name = ft.Text("???" if hidden else t, size=10, color=SUB if hidden else TIER_COLOR[t], no_wrap=True,
+                           overflow=ft.TextOverflow.VISIBLE)
+            look = dict(bgcolor=PANEL)
+            if t == "Diamond":                   # pearly letters and a faint glow, like the Diamond cards
+                name = ft.Text(t, size=10, weight=ft.FontWeight.BOLD, no_wrap=True, overflow=ft.TextOverflow.VISIBLE,
+                               style=ft.TextStyle(shadow=ft.BoxShadow(blur_radius=6, color=ELITE_GLOW["Diamond"][0]),
+                                                  foreground=ft.Paint(gradient=ft.PaintLinearGradient(
+                                                      (0, 0), (60, 10), PEARL))))
+                look = dict(bgcolor="#1C2236", border=ft.Border.all(1.2, "#9FD8F0FF"),
+                            shadow=ft.BoxShadow(blur_radius=12, spread_radius=0.5, color="#5ABEEAFF"))
+            elif t == rarity.SECRET and not hidden:   # Masterpiece, once unlocked: its own strong violet-blue glow
+                name = ft.Text(t, size=9, weight=ft.FontWeight.BOLD, color="white", no_wrap=True,
+                               overflow=ft.TextOverflow.VISIBLE,
+                               style=ft.TextStyle(shadow=[ft.BoxShadow(blur_radius=7, color=c)
+                                                          for c in ELITE_GLOW["Masterpiece"]]))
+                look = dict(gradient=ft.LinearGradient(begin=ft.Alignment(-1, -1), end=ft.Alignment(1, 1),
+                                                       colors=["#3A1F8C", "#1E2A6E", "#3A1F8C"]),
+                            border=ft.Border.all(1.5, "#B49CFF"),
+                            shadow=[ft.BoxShadow(blur_radius=18, spread_radius=1, color="#B08C6CFF"),
+                                    ft.BoxShadow(blur_radius=26, spread_radius=2, color="#7026C6FA")])
             tiles.append(ft.Container(ft.Column([
-                ft.Text("?" if hidden else str(n[t]), size=22, weight=ft.FontWeight.BOLD, color=TXT),
-                ft.Text("???" if hidden else t, size=10, color=SUB if hidden else TIER_COLOR[t], no_wrap=True,
-                        overflow=ft.TextOverflow.VISIBLE)],
+                ft.Text("?" if hidden else str(n[t]), size=22, weight=ft.FontWeight.BOLD, color=TXT), name],
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
-                bgcolor=PANEL, border_radius=14, padding=ft.Padding.symmetric(vertical=8, horizontal=2), expand=True))
+                border_radius=14, padding=ft.Padding.symmetric(vertical=8, horizontal=2), expand=True, **look))
         nxt = collection.next_unlock(store)
         unlock = ([ft.Container(ft.Column([
             ft.Text("Next unlock", color=SUB, size=12),
@@ -1082,23 +1102,43 @@ async def main(page: ft.Page):
             except Exception:
                 pass
 
+        # Photos are taken one after another: a quick second tap waits for the first photo instead of failing,
+        # and every photo gets its own file name, so none is written over (FJ, Dec 26: 5 taken, 2 shown)
+        busy = asyncio.Lock()
+        waiting = {"n": 0}
+
         async def shoot(e):
             page.run_task(blink)
             if click and store.settings.shutter_sound:
                 page.run_task(snap_sound)
-            try:
-                data = await cam.take_picture()
-            except Exception:
-                return
-            folder = collection.data_dir() / "camera"
-            folder.mkdir(parents=True, exist_ok=True)
-            path = folder / f"goodeye_{time.strftime('%Y%m%d_%H%M%S')}_{len(shots)}.jpg"
-            path.write_bytes(data)
-            shots.append(str(path))
-            taken.value = f"{len(shots)} taken"
-            page.update()
+            waiting["n"] += 1
+            async with busy:
+                data = None
+                for attempt in range(3):
+                    try:
+                        data = await cam.take_picture()
+                        break
+                    except Exception:
+                        await asyncio.sleep(0.3)
+                waiting["n"] -= 1
+                if not data:
+                    note.value = "That photo didn't save. Try again."; note.visible = True
+                    page.update()
+                    return
+                folder = collection.data_dir() / "camera"
+                folder.mkdir(parents=True, exist_ok=True)
+                path = folder / f"goodeye_{time.strftime('%Y%m%d_%H%M%S')}_{time.time_ns() % 10**9}_{len(shots)}.jpg"
+                path.write_bytes(data)
+                shots.append(str(path))
+                taken.value = f"{len(shots)} taken"
+                note.visible = False
+                page.update()
 
         async def done(e):
+            for _ in range(100):                       # let photos still being taken finish first
+                if not waiting["n"] and not busy.locked():
+                    break
+                await asyncio.sleep(0.1)
             page.views.pop()
             if click in page.services:
                 page.services.remove(click)

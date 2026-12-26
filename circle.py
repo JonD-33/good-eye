@@ -388,6 +388,9 @@ def open_card_view(page, c, st, open_photo, on_back, back_label="‹ Back"):
 
 RING_SLOTS = 7          # the approved ring: a front card, two side cards, two off-screen, two backs at the top
 TURN = 300              # ms for one turn: quick, so a swipe answers at once
+SPARKS, SPARKS_AT_ONCE = 6, 3        # sparkles: a few at a time, each in a new spot (FJ, Dec 26)
+SPECKS, SPECK_PX = 14, 30            # the drifting three-dot specks, a little bigger than before
+SPECK_MS, SPECK_DRIFT = 9000, 70     # each glide: 9 s, about 70 points up and to the right, slow and soft
 
 
 def ring_image(c, st, width=540):
@@ -425,6 +428,10 @@ def ring_images(cards, st):
 
 
 class CardCircle:
+    """Seven places on the ring, always: the front card, a card each side, two just off screen and two backs at
+    the top. Each swipe turns the ring exactly one place, and the places coming round are filled with the next
+    cards, so a small batch never has to spin past a row of empty card backs to reach its next card."""
+
     def __init__(self, page, cards, settings, tier_color, open_photo, on_summary, width=None, on_hold=None,
                  height=None):
         self.page, self.cards, self.st, self.tc = page, cards, settings, tier_color
@@ -442,52 +449,62 @@ class CardCircle:
         self.ch = self.cw * 1.5
         self.R = self.cw * 1.31
         self.lift = self.cw * 0.44
-        self.slots = RING_SLOTS
+        self.slots = self.M = RING_SLOTS
         self.H = self.cw * 1.975 + 16
         self.cx = W / 2; self.cy = self.cw * 1.165 + 8
         self.pos = 0.0; self.spread = 1.0
+        self.fc = 0                                     # the card in front
         self._turned = False
+        self._busy = False; self._queued = 0
+        self.alive = True
+        self.is_shown = lambda: True                    # the app tells the circle when it's no longer on screen
         anim = lambda ms: ft.Animation(ms, ft.AnimationCurve.EASE_OUT_CUBIC)
         self.anim = anim
         # the tier-colour glow behind the front card
         self.glow = ft.Container(width=self.cw * 1.6, height=self.ch * 1.45, left=self.cx - self.cw * 0.8,
                                  top=self.cy - self.ch * 0.725, ignore_interactions=True,
                                  animate=ft.Animation(400, ft.AnimationCurve.EASE_IN_OUT))
+        for c in cards:
+            c.ring_img = getattr(c, "ring_img", None) or ring_image(c, settings)
         self.faces, self.boxes, self.dims, self.backs = [], [], [], []
-        for i, c in enumerate(cards):
-            img = getattr(c, "ring_img", None) or ring_image(c, settings)
-            c.ring_img = img
-            face = ft.Image(src=img, fit=ft.BoxFit.FILL, gapless_playback=True, left=0, top=0, right=0, bottom=0,
-                            animate_opacity=ft.Animation(120, ft.AnimationCurve.LINEAR))
+        self.holds = [None] * self.M                    # which card each place on the ring is showing
+        for k in range(self.M):
+            face = ft.Image(src="card_back.png", fit=ft.BoxFit.FILL, gapless_playback=True, left=0, top=0, right=0,
+                            bottom=0, animate_opacity=ft.Animation(120, ft.AnimationCurve.LINEAR))
             back = ft.Image(src="card_back.png", fit=ft.BoxFit.FILL, gapless_playback=True, left=0, top=0, right=0,
                             bottom=0, opacity=0, animate_opacity=ft.Animation(120, ft.AnimationCurve.LINEAR))
             dim = ft.Container(bgcolor="#080812", opacity=0, left=0, top=0, right=0, bottom=0,
                                animate_opacity=anim(TURN))
-            box = ft.Container(ft.Stack([face, back, dim]), key=f"card{i}", width=self.cw, height=self.ch,
-                               data=c.tier,
+            box = ft.Container(ft.Stack([face, back, dim]), key=f"card{k}", width=self.cw, height=self.ch,
                                left=self.cx - self.cw / 2, top=self.cy - self.ch / 2,
                                animate=anim(TURN), animate_position=anim(TURN), animate_opacity=anim(TURN),
-                               on_click=lambda e, i=i: self.tap(i), on_long_press=lambda e, i=i: self.hold(i))
+                               on_click=lambda e, k=k: self.tap_place(k),
+                               on_long_press=lambda e, k=k: self.hold_place(k))
             self.faces.append(face); self.backs.append(back); self.dims.append(dim); self.boxes.append(box)
-        # a batch under 7 fills the rest of the ring with card backs; they sit on the ring and turn with it
-        self.M = max(self.n, self.slots)
-        self.extra = []
-        for k in range(self.M - self.n):
-            dim = ft.Container(bgcolor="#080812", opacity=0.3, left=0, top=0, right=0, bottom=0)
-            self.extra.append(ft.Container(
-                ft.Stack([ft.Image(src="card_back.png", fit=ft.BoxFit.FILL, left=0, top=0, right=0, bottom=0), dim]),
-                width=self.cw, height=self.ch, ignore_interactions=True,
-                animate=anim(TURN), animate_position=anim(TURN), animate_opacity=anim(TURN)))
-        # the light that runs round the front card's silver edge, the shine that sweeps it, and the sparkles
+        self.extra = []                                 # older name: the backs are now places on the ring too
+        self.fill(self.pos, self.fc, every=True)
+        # the light that runs round the front card's silver edge
         fl, ft_ = self.cx - self.cw / 2, self.cy - self.ch / 2
         self.gleam = overlay("ring/gleam.webp", width=self.cw, height=self.ch, left=fl, top=ft_, opacity=0,
                              animate_opacity=ft.Animation(200, ft.AnimationCurve.EASE_OUT))
-        self.sparkles = overlay("ring/sparks_0.webp", width=self.cw * 1.4, height=self.ch * 1.4,
-                                left=self.cx - self.cw * 0.7, top=self.cy - self.ch * 0.7, opacity=0,
-                                animate_opacity=ft.Animation(400, ft.AnimationCurve.EASE_OUT))
-        self.dust = ft.Container(ft.Image(src="ring/dust.webp", fit=ft.BoxFit.COVER, gapless_playback=True),
-                                 width=W, height=self.H, left=0, top=0, opacity=0, ignore_interactions=True,
-                                 animate_opacity=ft.Animation(800, ft.AnimationCurve.EASE_OUT))   # behind the cards
+        # sparkles: a few at a time, each fading in slowly as a bling and out again, somewhere new on the front
+        # or side cards every time. Flet animates their fades, so they run at the phone's full frame rate.
+        rnd = random.Random()
+        self.rnd = rnd
+        self.sparks = []
+        for k in range(SPARKS):
+            col = ["white", "gold", "blue", "violet"][k % 4]
+            self.sparks.append(overlay(f"ring/spark_{col}.png", width=20, height=20, left=0, top=0, opacity=0,
+                                       scale=0.4, animate_opacity=ft.Animation(1300, ft.AnimationCurve.EASE_IN_OUT),
+                                       animate_scale=ft.Animation(1300, ft.AnimationCurve.EASE_IN_OUT)))
+        # the drifting specks: three dots in a short diagonal line, floating slowly up and to the right behind
+        # the cards, fading in and out. Each glides for several seconds in one smooth move.
+        self.specks = []
+        for k in range(SPECKS):
+            self.specks.append(overlay("ring/specks.png", width=SPECK_PX, height=SPECK_PX, left=0, top=0,
+                                       opacity=0, animate_opacity=ft.Animation(2500, ft.AnimationCurve.EASE_IN_OUT),
+                                       animate_position=ft.Animation(SPECK_MS, ft.AnimationCurve.LINEAR)))
+        self.dust = ft.Container(width=0, height=0, opacity=0)  # older name, kept so nothing that sets it breaks
         # while turning: a glowing track round the ring, and glitter streaming along it
         self.ty, self.tr = self.cy + self.cw * 0.44, self.cw * 0.47
         track = [cv.Oval(self.cx - self.R, self.ty - self.tr, self.R * 2, self.tr * 2,
@@ -515,8 +532,56 @@ class CardCircle:
             ft.Text("Cards you don't save are deleted when you leave.", color="#FFC440", size=12,
                     text_align=ft.TextAlign.CENTER),
         ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=6, expand=True)
+        for sp in self.specks:
+            self.new_speck(sp, first=True)
         self.layout()
         self._task = None
+
+    # ---------- which card each place shows ----------
+    def wanted(self, fc):
+        """What each offset from the front shows when card fc is in front: the next cards on the right, the ones
+        before on the left, and card backs where a small batch runs out. Each card shows once, except that with
+        two cards the other one waits on both sides, so a swipe either way brings it round."""
+        out, used = {}, set()
+        if not self.n:
+            return out
+        out[0] = fc; used.add(fc)
+        half = self.M // 2
+        for a in range(1, half + 1):
+            for d in (a, -a):
+                c = (fc + d) % self.n
+                if c not in used or (a == 1 and self.n == 2):
+                    out[d] = c; used.add(c)
+        return out
+
+    def fill(self, pos, fc, every=False, moving_in_only=False):
+        """Gives each place on the ring the card it should show with card fc in front at ring position pos.
+        With moving_in_only, places on show that are heading out keep their card until the turn is over."""
+        want = self.wanted(fc)
+        later = []
+        for k in range(self.M):
+            d = round(self.offset(k, pos))
+            c = want.get(d)
+            if c == self.holds[k] and not every:
+                continue
+            if moving_in_only and abs(round(self.offset(k))) <= 2 and abs(d) > abs(round(self.offset(k))):
+                later.append((k, c)); continue
+            self.show_in(k, c)
+        return later
+
+    def show_in(self, k, c):
+        self.holds[k] = c
+        if c is None:
+            self.faces[k].src = "card_back.png"
+            self.boxes[k].data = None
+        else:
+            self.faces[k].src = self.cards[c].ring_img or "card_back.png"
+            self.boxes[k].data = self.cards[c].tier
+
+    def place_of(self, c):
+        """The place on the ring showing card c nearest the front."""
+        ks = [k for k in range(self.M) if self.holds[k] == c]
+        return min(ks, key=lambda k: abs(self.offset(k))) if ks else None
 
     # ---------- placing the cards on the ring ----------
     def place(self, d, box, hidden=False):
@@ -526,7 +591,8 @@ class CardCircle:
         k = self.spread                                    # 0: piled in the middle, 1: the full ring
         x = self.cx + math.sin(a) * self.R * (1.0 if z > 0 else 1.0 + 0.12 * (-z)) * k   # back of the ring is narrower
         y = self.cy - (1 - z) * self.lift * k              # tilted ring: back higher, front lower
-        sc = (0.38 + 0.62 * ((z + 1) / 2) ** 2) * (0.3 + 0.7 * k)   # nearer cards bigger, the front one full size
+        # nearer cards bigger: the front one full size, about a third bigger than the side cards (FJ, Dec 26)
+        sc = (0.38 + 0.62 * ((z + 1) / 2) ** 2.5) * (0.3 + 0.7 * k)
         squash = 1 - (1 - (0.5 + 0.5 * abs(z))) * k        # cards turned side-on look narrower
         w, h = self.cw * sc * squash, self.ch * sc
         box.width, box.height = w, h
@@ -535,30 +601,29 @@ class CardCircle:
         return z
 
     def offset(self, k, pos=None):
-        """How many slots ring member k (a card, or one of the backs that fill a small ring) sits from the front."""
+        """How many slots place k on the ring sits from the front."""
         p = self.pos if pos is None else pos
-        return (k - p + self.M // 2) % self.M - self.M // 2
+        return (k - p + self.M / 2) % self.M - self.M / 2
 
     def layout(self, pos=None):
         order = []
-        members = self.boxes + self.extra
-        for k, box in enumerate(members):
+        for k, box in enumerate(self.boxes):
             d = self.offset(k, pos)
-            hidden = abs(d) > self.slots // 2 + 0.01          # a batch over 7: the rest wait out of sight
-            dd = max(-3.5, min(3.5, d)) if hidden else d
-            z = self.place(dd, box, hidden)
-            if k < self.n:
-                facing = z > -0.05
-                self.faces[k].opacity = 1 if facing else 0
-                self.backs[k].opacity = 0 if facing else 1
-                self.dims[k].opacity = 0 if z > 0.97 else min(0.85 if facing else 0.3, 0.6 * max(0, 1 - z) ** 0.7)
+            z = self.place(d, box)
+            facing = z > -0.05 and self.holds[k] is not None
+            self.faces[k].opacity = 1 if facing else 0
+            self.backs[k].opacity = 0 if facing else 1
+            if self.holds[k] is None:
+                self.dims[k].opacity = min(0.3, 0.6 * max(0, 1 - z) ** 0.7)
             else:
-                box.content.controls[1].opacity = min(0.3, 0.6 * max(0, 1 - z) ** 0.7)
+                self.dims[k].opacity = 0 if z > 0.97 else min(0.85 if facing else 0.3, 0.6 * max(0, 1 - z) ** 0.7)
             order.append((z, box))
         order.sort(key=lambda t: t[0])
-        self.stack.controls = ([self.glow, self.track, self.dust] + self.trail + [b for _, b in order]
-                               + [self.gleam, self.sparkles])          # the drifting specks never cross a card
+        self.stack.controls = ([self.glow, self.track] + self.specks + self.trail + [b for _, b in order]
+                               + [self.gleam] + self.sparks)          # the drifting specks never cross a card
         front = self.front()
+        if not self.n:
+            return
         c = self.cards[front]
         col = self.tc.get(c.tier, "#7C5CFF") if self.st.rarities else "#7C5CFF"
         self.glow.gradient = ft.RadialGradient(colors=[ft.Colors.with_opacity(0.34, col),
@@ -583,7 +648,12 @@ class CardCircle:
             im._z = z2
 
     def front(self):
-        return round(self.pos) % self.M % self.n
+        return self.fc
+
+    def hold_place(self, k):
+        c = self.holds[k]
+        if c is not None and abs(round(self.offset(k))) <= 1:
+            self.hold(c)
 
     def hold(self, i):
         try:
@@ -594,7 +664,10 @@ class CardCircle:
             self.on_hold(self.cards[i], i)
 
     async def pop(self, i):
-        box = self.boxes[i]
+        k = self.place_of(i)
+        if k is None:
+            return
+        box = self.boxes[k]
         w, h, l, t = box.width, box.height, box.left, box.top
         box.animate = box.animate_position = ft.Animation(160, ft.AnimationCurve.EASE_OUT_BACK)
         box.width, box.height = w * 1.1, h * 1.1
@@ -617,7 +690,9 @@ class CardCircle:
         """Redraws one card, for example after it's saved."""
         try:
             self.cards[i].ring_img = ring_image(self.cards[i], self.st)
-            self.faces[i].src = self.cards[i].ring_img
+            for k in range(self.M):
+                if self.holds[k] == i:
+                    self.faces[k].src = self.cards[i].ring_img
         except Exception:
             pass
         self.layout()
@@ -627,56 +702,59 @@ class CardCircle:
             pass
 
     # ---------- moving ----------
-    def slots_to(self, target, d):
-        """How many ring slots to turn so card `target` comes to the front, going in direction d (+1 or -1)."""
-        f = round(self.pos) % self.M
-        return (target - f) % self.M if d > 0 else -((f - target) % self.M)
-
     def turn(self, d, target=None):
-        """Turns the whole ring, card backs included, until the next card (or `target`) is in front."""
+        """Turns the ring one place (d is +1 or -1), bringing the next card round. A swipe that comes in while the
+        ring is still turning waits for it, so the ring never runs away past several cards."""
         if self.n < 2:
             return
-        if target is None:
-            target = (self.front() + (1 if d > 0 else -1)) % self.n
-        steps = self.slots_to(target, d)
-        start = round(self.pos)
-        self.pos = start + steps
+        step = 1 if d > 0 else -1
+        if self._busy:
+            self._queued = step                      # at most one swipe waits, and only the latest
+            return
+        self._busy = True
+        new_pos = round(self.pos) + step
+        self.fc = (self.fc + step) % self.n
+        later = self.fill(new_pos, self.fc, moving_in_only=True)    # decided from where each card is now
+        self.pos = new_pos
         self.place_trail()
         self.track.opacity = 1
         for im in self.trail:
             im.opacity = 1 if im._z > -0.3 else 0.45
-        self.gleam.opacity = 0; self.sparkles.opacity = 0
-        if abs(steps) > 1:
-            try:                                       # a small batch spins past its card backs, one slot at a time
-                self.page.run_task(self._spin, start, steps); return
-            except Exception:
-                pass
+        self.gleam.opacity = 0
+        for sp in self.sparks:
+            sp.opacity = 0; sp.scale = 0.4
         self.layout()
         try:
             self.page.update()
         except Exception:
+            self._busy = False
+            for k, c in later:
+                self.show_in(k, c)
             return
         try:
-            self.page.run_task(self._fade_trail)
+            self.page.run_task(self._land, later)
+        except Exception:
+            self._busy = False
+            for k, c in later:
+                self.show_in(k, c)
+
+    async def _land(self, later):
+        await asyncio.sleep(TURN / 1000)
+        for k, c in later:                          # the cards that went out of sight take their new card now
+            self.show_in(k, c)
+        self._busy = False
+        q, self._queued = self._queued, 0
+        if q:
+            self.turn(q); return
+        for im in self.trail:
+            im.opacity = 0
+        self.track.opacity = 0
+        self.layout()
+        self.settle()
+        try:
+            self.page.update()
         except Exception:
             pass
-
-    async def _spin(self, start, steps):
-        step = 1 if steps > 0 else -1
-        ms = 110
-        members = self.boxes + self.extra
-        for b in members:
-            b.animate = b.animate_position = ft.Animation(ms, ft.AnimationCurve.LINEAR)
-        for j in range(1, abs(steps) + 1):
-            self.layout(start + step * j)
-            try:
-                self.page.update()
-            except Exception:
-                return
-            await asyncio.sleep(ms / 1000)
-        for b in members:
-            b.animate = b.animate_position = self.anim(TURN)
-        await self._fade_trail()
 
     async def _fade_trail(self):
         await asyncio.sleep(TURN / 1000)
@@ -714,12 +792,22 @@ class CardCircle:
         elif abs(dx) > 28:
             self.turn(1 if dx < 0 else -1)
 
+    def tap_place(self, k):
+        d = round(self.offset(k))
+        if d == 0:
+            if self.holds[k] is not None:
+                self.open_card(self.holds[k])
+            return
+        if abs(d) == 1:                              # a side card: turn it round to the front
+            self.turn(d)
+
     def tap(self, i):
-        f = self.front()
-        if i == f:
+        """Older way in, by card: opens the front card, or turns one place toward card i."""
+        if i == self.fc:
             self.open_card(i); return
-        fwd, back = self.slots_to(i, 1), self.slots_to(i, -1)   # the shorter way round
-        self.turn(1 if fwd <= -back else -1, target=i)
+        k = self.place_of(i)
+        d = round(self.offset(k)) if k is not None else 1
+        self.turn(1 if d > 0 else -1)
 
     # ---------- full screen card, then full screen photo ----------
     def open_card(self, i):
@@ -731,34 +819,125 @@ class CardCircle:
         self.page.views.append(view)
         self.page.update()
 
-
     def close_card(self):
         if len(self.page.views) > 1 or (self.page.views and self.page.views[-1].route == "/card"):
             self.page.views.pop(); self.page.update()
 
-    # ---------- gleam, shine and sparkles, as in the animation ----------
+    # ---------- gleam, sparkles and drifting specks ----------
     def settle(self):
-        """The front card has landed: its edge gleams and sparkles twinkle round it. These are pictures that play by
-        themselves, so nothing slows the next swipe."""
-        self.sparkles.content.src = f"ring/sparks_{self.front() % 4}.webp"
+        """The front card has landed: its edge gleams. The sparkles and specks keep going by themselves."""
         if os.environ.get("GOODEYE_STILL"):           # only for a test run of the screen check
             return
-        self.gleam.opacity = 1; self.sparkles.opacity = 1; self.dust.opacity = 1
+        self.gleam.opacity = 1
+
+    def card_spots(self):
+        """Where sparkles may show: on the front card and the two side cards, as (left, top, width, height)."""
+        out = []
+        for k in range(self.M):
+            if abs(round(self.offset(k))) <= 1:
+                b = self.boxes[k]
+                out.append((b.left, b.top, b.width, b.height, round(self.offset(k)) == 0))
+        return out
+
+    def new_spark(self, sp):
+        spots = self.card_spots()
+        if not spots:
+            return
+        weights = [3 if f else 1 for *_, f in spots]   # mostly on the front card, sometimes on a side card
+        l, t, w, h, f = self.rnd.choices(spots, weights)[0]
+        size = self.rnd.uniform(14, 26) * (1 if f else 0.75) * self.cw / 260
+        sp.width = sp.height = size
+        x = l + self.rnd.uniform(0.04, 0.96) * w; y = t + self.rnd.uniform(0.03, 0.97) * h
+        sp.left, sp.top = x - size / 2, y - size / 2
+
+    def new_speck(self, sp, first=False):
+        """Sends one speck on its next slow glide: from a fresh spot, up and to the right."""
+        x = self.rnd.uniform(-0.1, 1.0) * self.W; y = self.rnd.uniform(0.05, 1.05) * self.H
+        if first:
+            sp.left, sp.top = x, y
+        sp._to = (x + SPECK_DRIFT * self.cw / 260, y - SPECK_DRIFT * self.cw / 260)
+
+    async def twinkle(self):
+        """Runs while the circle is on screen: a few sparkles at a time fade in and out in new spots, and the
+        specks glide slowly. Each change is one smooth animation the phone draws by itself."""
+        if os.environ.get("GOODEYE_STILL"):
+            return
+        loop = asyncio.get_event_loop()
+        now = loop.time()
+        due = [0.0] * len(self.sparks)              # >0: shining until then; <0: fading out until then; 0: free
+        glide = SPECK_MS / 1000
+        for j, sp in enumerate(self.specks):        # set the specks off, each at its own point in its glide
+            sp.left, sp.top = sp._to; sp.opacity = self.rnd.uniform(0.55, 0.9)
+            sp._end = now + glide * (0.3 + 0.7 * j / max(1, len(self.specks) - 1)); sp._out = False
+        try:
+            self.page.update()
+        except Exception:
+            return
+        while self.alive:
+            await asyncio.sleep(0.4)
+            try:
+                if not self.is_shown():
+                    self.alive = False; break
+            except Exception:
+                self.alive = False; break
+            if len(self.page.views) > 1:            # a card or photo is open on top: rest
+                continue
+            now = loop.time()
+            changed = False
+            for j, sp in enumerate(self.sparks):
+                if due[j] > 0 and now >= due[j]:      # shone long enough: fade out slowly
+                    sp.opacity = 0; sp.scale = 0.4; due[j] = -(now + 1.4); changed = True
+                elif due[j] < 0 and now >= -due[j]:
+                    due[j] = 0
+            lit = sum(1 for v in due if v > 0)
+            if not self._busy and lit < SPARKS_AT_ONCE and self.rnd.random() < 0.35:
+                free = [j for j, v in enumerate(due) if v == 0]
+                if free:
+                    j = self.rnd.choice(free); sp = self.sparks[j]
+                    self.new_spark(sp)
+                    sp.opacity = 1; sp.scale = 1; due[j] = now + self.rnd.uniform(1.4, 2.4); changed = True
+            jump = []
+            for sp in self.specks:
+                if not sp._out and now >= sp._end - 2.5:     # near the end of its glide: fade out
+                    sp.opacity = 0; sp._out = True; changed = True
+                elif sp._out and now >= sp._end:
+                    jump.append(sp)
+            if jump:                                 # move the faded ones to a new spot at once, then glide again
+                for sp in jump:
+                    sp.animate_position = None
+                    self.new_speck(sp, first=True)
+                try:
+                    self.page.update()
+                except Exception:
+                    self.alive = False; break
+                for sp in jump:
+                    sp.animate_position = ft.Animation(SPECK_MS, ft.AnimationCurve.LINEAR)
+                    sp.left, sp.top = sp._to
+                    sp.opacity = self.rnd.uniform(0.55, 0.9)
+                    sp._end = now + glide; sp._out = False
+                changed = True
+            if changed:
+                try:
+                    self.page.update()
+                except Exception:
+                    self.alive = False
 
     async def fan_out(self):
-        """The cards arrive piled in the middle and fan out into the ring while it turns in, as in the animation."""
+        """The cards arrive piled in the middle and fan out into the ring while it turns in, as in the animation.
+        A swipe made while they fan out waits until they've landed."""
+        self._busy = True
         self.spread, self.pos = 0.0, -1.5
-        for b in self.boxes + self.extra:
+        for b in self.boxes:
             b.animate = b.animate_position = None
         self.layout()
         try:
             self.page.update()
         except Exception:
-            return
+            self._busy = False; return
         await asyncio.sleep(0.12)
         self.spread, self.pos = 1.0, 0.0
         self.layout()
-        for b in self.boxes + self.extra:
+        for b in self.boxes:
             b.animate = b.animate_position = ft.Animation(1200, ft.AnimationCurve.EASE_OUT_CUBIC)
         self.place_trail(); self.track.opacity = 1
         for im in self.trail:
@@ -766,14 +945,19 @@ class CardCircle:
         try:
             self.page.update()
         except Exception:
-            return
+            self._busy = False; return
         await asyncio.sleep(1.2)
-        for b in self.boxes + self.extra:
+        for b in self.boxes:
             b.animate = b.animate_position = self.anim(TURN)
+        self._busy = False
+        q, self._queued = self._queued, 0
+        if q:
+            self.turn(q)
         await self._fade_trail()
 
     def start(self):
         try:
             self._task = self.page.run_task(self.fan_out)
+            self.page.run_task(self.twinkle)
         except Exception:
             self._task = None

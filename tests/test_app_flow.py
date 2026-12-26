@@ -35,8 +35,7 @@ def test_main_flow(tmp_path, monkeypatch):
         await body.content.controls[-2].on_click(None)         # Take a look
         circ_col = body.content.controls[0]                     # the card circle
         stack = circ_col.controls[1].content
-        boxes = {b.key: b for b in stack.controls if str(getattr(b, "key", "")).startswith("card")}
-        assert len(boxes) == 3                                  # near-same shots are kept too
+        assert len(circ_col.controls[2].controls) == 3          # near-same shots are kept too: 3 cards
         hint = body.content.controls[1]                         # first time: pointer to where tips turn off
         assert "Turn them off in Settings" in hint.content.controls[1].value
         hint.content.controls[3].on_click(None)                 # Got it
@@ -44,11 +43,15 @@ def test_main_flow(tmp_path, monkeypatch):
         assert col_.load().settings.tips_hint_seen
         dots = circ_col.controls[2]
         assert [d.width for d in dots.controls] == [22, 10, 10] # card 1 in front
+        circ = circ_col.controls[1].on_horizontal_drag_end.__self__
+        await asyncio.sleep(1.5)                                # the cards fan out into the ring
         circ_col.controls[1].on_horizontal_drag_end(types.SimpleNamespace(primary_velocity=-800))  # swipe left
         assert [d.width for d in dots.controls] == [10, 22, 10]
-        boxes["card0"].on_click(None)                           # tap the side card: it comes round
+        await asyncio.sleep(0.4)                                # the turn lands
+        circ.boxes[circ.place_of(0)].on_click(None)             # tap the side card: it comes round
         assert [d.width for d in dots.controls] == [22, 10, 10]
-        boxes["card0"].on_click(None)                           # tap the front card: full screen card
+        await asyncio.sleep(0.4)
+        circ.boxes[circ.place_of(0)].on_click(None)             # tap the front card: full screen card
         assert len(page.views) == 1 and page.views[-1].route == "/card"
         card = page.views[-1].controls[1].controls[0]            # the card, drawn as one picture
         assert card.width and card.height and card.height > card.width   # an exact size: the whole card shows
@@ -63,7 +66,7 @@ def test_main_flow(tmp_path, monkeypatch):
         page.views[-1].controls[0].controls[0].on_click(None)   # back to the circle
         assert page.views == []
         # hold the front card and save it
-        boxes["card0"].on_long_press(None)
+        circ.boxes[circ.place_of(0)].on_long_press(None)
         sheet = page.dialogs[-1]
         rows = sheet.content.content.controls
         rows[1].on_click(None)                                  # Save to my collection
@@ -108,21 +111,28 @@ def test_main_flow(tmp_path, monkeypatch):
 
 
 def test_circle_holds_the_whole_batch():
-    """Every polished photo of the batch (up to 10) is a card on the ring, evenly spaced."""
-    import types as t, math
+    """Every polished photo of the batch (up to 10) is on the ring, and each swipe moves exactly one card."""
+    import types as t
     from circle import CardCircle
     from goodeye.collection import Settings
-    for n in (2, 3, 7, 10):
+    for n in (2, 3, 5, 7, 10):
         cards = [t.SimpleNamespace(tier="Sapphire", stars=2, output=f"x{i}.jpg", source=t.SimpleNamespace(name=f"x{i}.jpg"),
                                    after=80, before=60, changes=[("Light", "brighter")], golden_hour=None, tip=None)
                  for i in range(n)]
         circ = CardCircle(FakePage(), cards, Settings(), {"Sapphire": "#5055EB"}, lambda p: None, lambda: None, width=400)
-        assert len(circ.boxes) == n and len(circ.dots.controls) == n
-        shown = [b for b in circ.boxes if b.visible is not False and b.opacity in (None, 1)]
-        assert len(shown) == min(n, 7)          # the ring shows 7 places; a bigger batch waits out of sight
-        for _ in range(n + 1):
+        assert len(circ.boxes) == 7 and len(circ.dots.controls) == n
+        seen = []
+        for _ in range(n):                       # swiping one way visits every card once, one card per swipe
+            k = min(range(7), key=lambda k: abs(circ.offset(k)))
+            assert circ.holds[k] == circ.front()            # the place in front shows the front card
+            seen.append(circ.front())
             circ.turn(1)
-        assert circ.front() == (n + 1) % n
+        assert sorted(seen) == list(range(n)) and circ.front() == 0
+        for _ in range(n):                       # and the other way too
+            circ.turn(-1)
+        assert circ.front() == 0
+        on_show = [circ.holds[k] for k in range(7) if abs(round(circ.offset(k))) <= 1]
+        assert len(on_show) == 3 and None not in on_show     # the front card and a card on each side
 
 
 def test_big_pick_in_groups_of_ten(tmp_path, monkeypatch):
@@ -145,8 +155,7 @@ def test_big_pick_in_groups_of_ten(tmp_path, monkeypatch):
         body = page.controls[0].content
         await body.content.controls[-2].on_click(None)          # Take a look (picks 13)
         col = body.content
-        stack = col.controls[0].controls[1].content
-        assert len([b for b in stack.controls if str(getattr(b, "key", "")).startswith("card")]) == 10
+        assert len(col.controls[0].controls[2].controls) == 10   # 10 cards on the first circle
         for _ in range(200):                                     # let the last 3 finish behind the circle
             await asyncio.sleep(0.05)
             if isinstance(col.controls[-2].content, ft.OutlinedButton):
@@ -157,8 +166,7 @@ def test_big_pick_in_groups_of_ten(tmp_path, monkeypatch):
         nxt.on_click(None)                                       # moving on asks about the 10 not saved
         assert page.dialogs[-1].title.value == "Delete these 10 cards?"
         page.dialogs[-1].actions[1].on_click(None)
-        stack2 = body.content.controls[0].controls[1].content
-        assert len([b for b in stack2.controls if str(getattr(b, "key", "")).startswith("card")]) == 3
+        assert len(body.content.controls[0].controls[2].controls) == 3
         assert len(collection.load().pending) == 3
     asyncio.run(go())
 
@@ -291,7 +299,8 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
 
 
 def test_small_ring_turns_with_its_card_backs():
-    """With 2 photos the ring still has 7 places; the card backs sit on it and move when it turns."""
+    """With 2 photos the ring still has 7 places; the card backs sit on it and move when it turns, and a swipe
+    either way brings the other card round at once, never a run of card backs."""
     import types as t
     from circle import CardCircle
     from goodeye.collection import Settings
@@ -299,15 +308,21 @@ def test_small_ring_turns_with_its_card_backs():
         cards = [t.SimpleNamespace(tier="Sapphire", stars=2, output=f"x{i}.jpg", source=t.SimpleNamespace(name=f"x{i}.jpg"),
                                    after=80, before=60, changes=[], golden_hour=None, tip=None) for i in range(n)]
         circ = CardCircle(FakePage(), cards, Settings(), {"Sapphire": "#5055EB"}, lambda p: None, lambda: None, width=380)
-        members = circ.boxes + circ.extra
-        assert len(members) == max(n, 7)
+        members = circ.boxes
+        assert len(members) == 7
+        if n == 2:
+            assert sum(1 for c in circ.holds if c is None) == 4   # 2 cards (the other one on both sides), 4 backs
         before = [(round(b.left, 1), round(b.top, 1)) for b in members]
-        circ.turn(1); circ.layout()
+        circ.turn(-1); circ.layout()
         after = [(round(b.left, 1), round(b.top, 1)) for b in members]
-        assert circ.front() == 1
+        assert circ.front() == (n - 1) % n
         moved = [k for k in range(len(members)) if before[k] != after[k]]
-        assert len(moved) >= 7                             # every card and back on show moved round the ring
+        assert len(moved) == 7                             # every card and back moved round the ring
         # the two backs at the top sit mirror-image left and right of the middle
         z = sorted(members, key=lambda b: b.top)[:2]
         mid = [b.left + b.width / 2 for b in z]
         assert abs((mid[0] - circ.cx) + (mid[1] - circ.cx)) < 1
+        # the front card is about a third bigger than the side cards
+        front = max(members, key=lambda b: b.height)
+        side = sorted(members, key=lambda b: -b.height)[1]
+        assert 1.28 < front.height / side.height < 1.4

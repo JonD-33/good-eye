@@ -233,13 +233,13 @@ if c:
     back(); time.sleep(0.6); back()
     t = wait_for("Swipe to turn", 4); record("back buttons return to the circle", t is not None, t)
     c = front_card()
-    tap_at(c[0] + c[2] / 2, c[1] + c[3] / 2, "Save to my collection", "hold the front card: its menu", hold=0.9)
+    tap_at(c[0] + c[2] / 2, c[1] + c[3] / 2, "Save to my collection", "hold the front card: its menu", hold=1.4)
     shot("09-card-hold-menu")
     record("the card menu offers Share, Save to my phone and Delete",
            bool(find("Share")) and bool(find("Save to my phone")) and bool(find("Delete this card")))
     tap("Save to my collection", "Save to my collection", "Save to my collection", gone=True)
     time.sleep(0.6)
-    tap_at(c[0] + c[2] / 2, c[1] + c[3] / 2, "Saved in your collection", "the saved card says so when held", hold=0.9)
+    tap_at(c[0] + c[2] / 2, c[1] + c[3] / 2, "Saved in your collection", "the saved card says so when held", hold=1.4)
     d.execute_cdp_cmd("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
     time.sleep(0.8)
     if find("Saved in your collection"):

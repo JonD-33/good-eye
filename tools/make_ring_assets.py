@@ -102,57 +102,17 @@ gleam_loop(240, 360, OUT / "gleam.webp")           # the cards in the circle (2 
 gleam_loop(240, 533, OUT / "gleam_tall.webp")      # the open card, which is taller
 
 
-# Sparkles twinkling round the front card: ten spots like the animation's, on a picture 1.4 times the card,
-# looping every 2.4 s. Four sets, so each card gets its own.
-def sparkles(seed, path):
-    import random
-    rnd = random.Random(seed)
-    cw, ch = 210, 315; W2, H2 = int(cw * 1.4), int(ch * 1.4); ox, oy = (W2 - cw) / 2, (H2 - ch) / 2
-    ks = cw / 320                                   # kept small, so a phone plays it with little effort
-    spots = []
-    for _ in range(10):
-        side = rnd.randrange(4); u = rnd.uniform(-0.5, 0.5)
-        ux, uy = [(u, -0.5), (0.5, u), (u, 0.5), (-0.5, u)][side]
-        ux += rnd.uniform(-0.06, 0.06); uy += rnd.uniform(-0.04, 0.04)
-        ph = rnd.uniform(0, 6.3); m = rnd.choice([2, 3, 4])
-        col = [(255, 240, 190), (200, 230, 255), (255, 255, 255)][int(ph * 10) % 3]
-        spots.append((ox + (ux + 0.5) * cw, oy + (uy + 0.5) * ch, ph, m, rnd.uniform(7, 22) * ks, col))
-    frames = []
-    n = 32
-    for f in range(n):
-        t = f / n * 2.4
-        im = Image.new("RGBA", (W2, H2), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-        for x, y, ph, m, r, col in spots:
-            tw = 0.5 + 0.5 * math.sin(2 * math.pi * m * t / 2.4 + ph)
-            sparkle(d, x, y, r * (0.6 + 0.6 * tw), 255 * (0.5 + 0.5 * tw), col)
-        g = im.filter(ImageFilter.GaussianBlur(0.6)); g.alpha_composite(im)
-        frames.append(g)
-    save_anim(frames, path, 75)
-
-
-for k in range(4):
-    sparkles(11 + k * 7, OUT / f"sparks_{k}.webp")
-
-
-# Dust specks drifting over the ring, looping every 6 s (each moves a whole number of widths per loop).
-def dust(path):
-    """The drifting specks of the approved animation (anim-card-circle-6): each is three small, equal, separate
-    dots in a short diagonal line, rising to the right, drifting slowly and twinkling. Drawn at twice the
-    phone's size so the dots stay round and sharp; the app lays it behind the cards, never over them."""
-    W2, H2 = 800, 1000; frames = []
-    n = 48
-    for f in range(n):
-        u = f / n                                                  # one loop, so it repeats with no jump
-        im = Image.new("RGBA", (W2, H2), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-        for k in range(16):
-            xx = (k * 137 + u * W2 * (1 + k % 2)) % W2
-            yy = (k * 263 - u * H2 * (1 + k % 2)) % H2
-            al = int(150 + 90 * math.sin(2 * math.pi * (u * (1 + k % 3)) + k))
-            for j in range(3):                                     # three equal dots, up and to the right
-                px, py = xx + j * 6.0, yy - j * 6.0
-                d.ellipse([px - 2.0, py - 2.0, px + 2.0, py + 2.0], fill=(255, 255, 255, al))
-        frames.append(im)
-    save_anim(frames, path, 125)
+# The sparkles and the drifting specks are now moved by the app itself (circle.py), so they glide at the phone's
+# full frame rate; here is only the speck: three equal dots in a short diagonal line, rising to the right.
+def specks(path, px=90):
+    """Drawn at three times the size it shows at (30 points), so the dots stay round and sharp."""
+    im = Image.new("RGBA", (px, px), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    r, gap = px * 0.075, px * 0.24
+    for j in range(3):
+        x, y = px / 2 + (j - 1) * gap, px / 2 - (j - 1) * gap
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, 235))
+    g = im.filter(ImageFilter.GaussianBlur(px / 60)); g.alpha_composite(im)
+    g.save(path, optimize=True)
 
 
 def burst(path, size=640):
@@ -182,7 +142,7 @@ def burst(path, size=640):
 
 
 burst(OUT / "burst.webp")
-dust(OUT / "dust.webp")
+specks(OUT / "specks.png")
 for name, col in (("white", (255, 255, 255)), ("gold", (255, 240, 190)), ("blue", (200, 230, 255)),
                   ("violet", (210, 180, 255))):
     spark(col).save(OUT / f"spark_{name}.png", optimize=True)
