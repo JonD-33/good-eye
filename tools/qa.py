@@ -133,9 +133,10 @@ def swipe(dx):
     before = d.get_screenshot_as_png()
     t0 = time.time()
     mouse("mouseMoved", x, y); mouse("mousePressed", x, y, 1)
-    for i in range(1, 11):
-        mouse("mouseMoved", x + dx * i / 10, y, 1); time.sleep(0.02)
+    for i in range(1, 6):                       # a quick flick, so it isn't taken for a hold
+        mouse("mouseMoved", x + dx * i / 5, y, 1); time.sleep(0.01)
     mouse("mouseReleased", x + dx, y)
+    c = [0, c[1] + c[3] + 4, VW, 14]            # the dots under the circle say which card is in front
     while time.time() - t0 < 6:
         time.sleep(0.2)
         if changed(before, c):
@@ -204,6 +205,8 @@ c = front_card()
 if c:
     picture_ok("front card in the circle shows its picture", c)
     t = swipe(-VW * 0.5); record("swipe left turns the circle", t is not None, t)
+    if find("Delete this card"):                # the test browser took the flick for a hold: close the menu
+        click_at(VW / 2, 40); time.sleep(0.8)
     time.sleep(1.2)
     t = swipe(VW * 0.5); record("swipe right turns it back", t is not None, t)
     time.sleep(1.2); shot("05-after-swipes")

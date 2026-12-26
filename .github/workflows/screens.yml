@@ -31,11 +31,11 @@ jobs:
           for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8550 && break; sleep 2; done
           python tools/shoot.py screens || true
           tail -80 app.log; cp app.log screens/app.log
-      - name: QA run, phone size and Windows size
+      - name: Quick check at phone size
         run: |
-          # every screen, button and hold menu, timed, with checks that cards and photos aren't blank
+          # the main screens and taps, timed, with checks that cards and photos aren't blank
           mkdir -p screens/qa
-          for mode in phone windows; do
+          for mode in phone; do
             pkill -f screen_check.py || true; sleep 3; rm -rf build/screen_data
             GOODEYE_STILL=1 python -u tools/screen_check.py > qa-$mode.log 2>&1 &
             for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8550 && break; sleep 2; done

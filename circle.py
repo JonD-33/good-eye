@@ -417,6 +417,11 @@ def ring_images(cards, st):
             c.ring_img = ring_image(c, st)
         except Exception:
             c.ring_img = None
+    for c in cards:                       # and the open card, so tapping a card opens it at once
+        try:
+            card_picture_file(c, st)
+        except Exception:
+            pass
 
 
 class CardCircle:
