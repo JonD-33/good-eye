@@ -103,7 +103,7 @@ def swipe(dx, mid=None):
 
 
 d.get("http://127.0.0.1:8550")
-def wait_for(text, secs=180):
+def wait_for(text, secs=30):
     for _ in range(int(secs / 2)):
         if find(text):
             return True
@@ -117,14 +117,26 @@ boxes = [b for b in find("Take a look") if b[1] < 870 - 120 and b[3] > 40 and b[
 results.append(f"take a look boxes: {[[round(v) for v in b] for b in boxes]}")
 if boxes:
     b = min(boxes, key=lambda r: r[2] * r[3]); click_at(b[0] + b[2] / 2, b[1] + b[3] / 2)
-if wait_for("Secret rating found"):
+wait_for("Your first", 120)                     # the first card of each new gem, one at a time
+time.sleep(1.2); d.save_screenshot(os.path.join(OUT, "00a-first-reveal.png"))
+for _ in range(6):
+    if find("Secret rating found"):
+        break
+    tap("Next"); time.sleep(1.5)
+if wait_for("Secret rating found", 10):
     time.sleep(1.2); d.save_screenshot(os.path.join(OUT, "00b-masterpiece.png"))
     results.append("00b-masterpiece: OK 'Secret rating found'")
     tap("See your cards")
-    time.sleep(0.45); d.save_screenshot(os.path.join(OUT, "00c-fanning-out.png"))
 else:
     results.append("00b-masterpiece: MISSING 'Secret rating found'")
-wait_for("Swipe to turn")
+if wait_for("Milestone reached", 10):           # the milestones reached, each with the burst and its medal
+    time.sleep(1.5); d.save_screenshot(os.path.join(OUT, "00m-milestone.png"))
+    for _ in range(10):
+        if find("Nice!"):
+            tap("Nice!"); break
+        tap("Next"); time.sleep(1.2)
+time.sleep(0.45); d.save_screenshot(os.path.join(OUT, "00c-fanning-out.png"))
+wait_for("Swipe to turn", 30)
 print("semantics nodes:", d.execute_script("return document.querySelectorAll('flt-semantics').length"))
 print("page:", d.execute_script("return document.body.innerHTML.slice(0, 600)"))
 shot("01-circle", "You have a Good Eye")

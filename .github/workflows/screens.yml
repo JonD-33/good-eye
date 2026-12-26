@@ -26,11 +26,8 @@ jobs:
           for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8550 && break; sleep 2; done
           SHOOT_LOOK=1 python tools/shoot.py screens/look || true
           kill $APP || true; sleep 3; rm -rf build/screen_data
-          # 2. every tap, with the moving pictures off (this test computer draws them too slowly for quick taps)
-          GOODEYE_STILL=1 python -u tools/screen_check.py > app.log 2>&1 &
-          for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8550 && break; sleep 2; done
-          python tools/shoot.py screens || true
-          tail -80 app.log; cp app.log screens/app.log
+          # (the taps are timed by the quick check below, so one look pass is enough here)
+          mkdir -p screens; tail -80 look.log; cp look.log screens/app.log
       - name: Quick check at phone size
         run: |
           # the main screens and taps, timed, with checks that cards and photos aren't blank
