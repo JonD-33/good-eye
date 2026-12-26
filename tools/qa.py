@@ -264,6 +264,11 @@ for name in ("Red", "Indigo"):
 if find("Learn"):
     tap("Learn", "Rule of thirds", "the Learn tab opens")
     shot("12-learn")
+    tap("Rule of thirds", "nine equal boxes", "Learn: the Rule of thirds tab opens")
+    shot("13-learn-thirds")
+    b = box_for("Example picture made by Good Eye")
+    if b:                                         # the picture sits just above its caption
+        tap_at(VW / 2, b[1] - 60, "show the guide", "Learn: tapping the picture hides the guide")
 tap("Take a look", "Choose photos", "the Take a look tab goes home")
 lines.append("NOTE the camera can't run in a browser: tests/test_app_flow.py presses its shutter, sound, switch and Done")
 

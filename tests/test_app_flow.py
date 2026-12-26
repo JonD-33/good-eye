@@ -1,5 +1,5 @@
 """Runs the app's main flow without a screen: pick photos, polish, cards, photo view, summary."""
-import asyncio, types
+import asyncio, os, types
 import pytest
 from test_engine import scene
 
@@ -78,9 +78,19 @@ def test_main_flow(tmp_path, monkeypatch):
         after = body.content.controls
         assert after[1].value == "All set" and after[2].value == "You saved 1 of 3 cards"
         assert len(list((tmp_path / "Polished").iterdir())) == 1 and not col_.load().pending
-        for i, title in ((1, "My collection"), (2, "Settings")):
+        for i, title in ((1, "My collection"), (2, "Learn"), (3, "Settings")):
             page.navigation_bar.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=i)))
             assert body.content.controls[0].value == title
+        # Learn: every tab opens, and tapping the picture hides and shows its guide
+        page.navigation_bar.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=2)))
+        from goodeye import learn
+        for n, t in enumerate(learn.TOPICS):
+            body.content.controls[2].controls[n].on_click(None)
+            col = body.content.controls
+            assert col[5].value == t["title"] and col[3].content.src == f"learn/{t['key']}-guide.jpg"
+            assert os.path.exists(os.path.join(os.path.dirname(app.__file__), "assets", col[3].content.src))
+            col[3].on_click(None); assert col[3].content.src == f"learn/{t['key']}.jpg"
+            col[3].on_click(None); assert col[3].content.src.endswith("-guide.jpg")
         # card reveal off: a plain grid instead of cards
         from goodeye import collection
         st = collection.load(); st.settings.card_reveal = False; collection.save(st)

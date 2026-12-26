@@ -8,6 +8,7 @@ from goodeye import session, filters, rarity, polish, collection
 from circle import (CardCircle, tier_name, silver_frame, preview_of, card_bg, strip, card_face, glinting, ring_images,
                     card_picture, open_card_view)
 from goodeye import cardbacks
+from goodeye import learn
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
 VIOLET = "#7C5CFF"; CYAN = "#26C6FA"
@@ -924,9 +925,55 @@ async def main(page: ft.Page):
             ft.Text("At the top, the trophy shows your best score and opens that photo, and the card count "
                     "opens your collection.", color=SUB, size=13)])
 
+    # ---------- learn: how good photos are framed ----------
+    learn_state = {"key": learn.TOPICS[0]["key"], "guide": True}
+
+    def learn_view():
+        topic = next(t for t in learn.TOPICS if t["key"] == learn_state["key"])
+
+        def pick(e, k):
+            learn_state.update(key=k, guide=True); show(learn_view())
+
+        def flip(e):
+            learn_state["guide"] = not learn_state["guide"]
+            pic.src = f"learn/{topic['key']}{'-guide' if learn_state['guide'] else ''}.jpg"
+            note.value = ("Example picture made by Good Eye. Tap it to " +
+                          ("hide the guide." if learn_state["guide"] else "show the guide."))
+            page.update()
+
+        chips = []
+        for t in learn.TOPICS:
+            on = t["key"] == topic["key"]
+            chips.append(ft.Container(
+                ft.Text(t["tab"], color="white" if on else TXT, size=14,
+                        weight=ft.FontWeight.BOLD if on else ft.FontWeight.NORMAL),
+                gradient=GRAD if on else None, border=None if on else ft.Border.all(1.5, "#6E62C8"),
+                border_radius=18, padding=ft.Padding.symmetric(horizontal=14, vertical=8),
+                on_click=lambda e, k=t["key"]: pick(e, k)))
+        pic = ft.Image(src=f"learn/{topic['key']}-guide.jpg", fit=ft.BoxFit.CONTAIN)
+        note = ft.Text("Example picture made by Good Eye. Tap it to hide the guide.", color=SUB, size=11)
+        return ft.Column(scroll=ft.ScrollMode.AUTO, spacing=10, expand=True, controls=[
+            ft.Text("Learn", size=26, weight=ft.FontWeight.BOLD, color=TXT),
+            ft.Text("How great photos are framed", color=SUB, size=14),
+            ft.Row(chips, spacing=8, scroll=ft.ScrollMode.AUTO),
+            ft.Container(pic, on_click=flip, border=ft.Border.all(2, "#C8C8D7")),
+            note,
+            ft.Text(topic["title"], size=22, weight=ft.FontWeight.BOLD, color=TXT),
+            ft.Text(topic["also"], size=13, color="#A0CDFF"),
+            *[ft.Text(p, size=15, color=TXT) for p in topic["text"]],
+            ft.Text(f"Good Eye gives up to +{topic['points']} bonus points for it", size=15,
+                    weight=ft.FontWeight.BOLD, color="#78E68C"),
+            ft.Container(ft.Row([ft.Icon(ft.Icons.LIGHTBULB, color="#FFCD46", size=26),
+                                 ft.Text("Try it: " + topic["tip"], color=TXT, size=14, expand=True)],
+                                spacing=10, vertical_alignment=ft.CrossAxisAlignment.START),
+                         bgcolor="#1C183C", border=ft.Border.all(1.5, "#8C6EFF"), border_radius=14, padding=14),
+            ft.Container(height=8)])
+
+    TABS = [lambda: home_screen(), lambda: collection_view(), lambda: learn_view(), lambda: settings_view()]
+
     def nav_change(e):
         i = e.control.selected_index
-        leave_then(lambda: show([home_screen, collection_view, settings_view][i]()))
+        leave_then(lambda: show(TABS[i]()))
 
     def home_screen():
         if not getattr(home, "_has_button", False):
@@ -969,7 +1016,7 @@ async def main(page: ft.Page):
     def go_tab(i):
         def go():
             nav_bar.selected_index = i
-            show([home_screen, collection_view, settings_view][i]())
+            show(TABS[i]())
         leave_then(go)
 
     def go_home():
@@ -1142,6 +1189,7 @@ async def main(page: ft.Page):
     nav_bar = ft.NavigationBar(bgcolor=PANEL, on_change=nav_change, destinations=[
         ft.NavigationBarDestination(icon=ft.Icons.REMOVE_RED_EYE, label="Take a look"),
         ft.NavigationBarDestination(icon=ft.Icons.STYLE, label="Collection"),
+        ft.NavigationBarDestination(icon=ft.Icons.MENU_BOOK, label="Learn"),
         ft.NavigationBarDestination(icon=ft.Icons.SETTINGS, label="Settings")])
     page.add(ft.SafeArea(body, expand=True))
     splash_secs = float(os.environ.get("GOODEYE_SPLASH_SECONDS", "4.1"))   # whole intro, incl. 1 s on the logo
