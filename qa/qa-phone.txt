@@ -1,0 +1,54 @@
+Good Eye QA, phone (412 by 870): 31 passed, 19 slow, 2 failed
+PASS app opens to the first screen - 2.7 s to start
+PASS the empty collection shows its counters and a welcome 1.10 s
+PASS back to the first screen 0.61 s
+PASS Take a look starts the loading ring 0.75 s
+PASS photos polished and the first new-gem reveal shows - 8.8 s for 8 photos
+SLOW reveal 1: Next goes to the next gem 4.59 s
+SLOW reveal 2: Next goes to the next gem 4.26 s
+SLOW reveal 3: Next goes to the next gem 4.22 s
+PASS each new gem gets its own reveal - 4 reveals
+PASS the Masterpiece reveal fits with no scrolling
+PASS first Masterpiece card shows its picture - picture spread 71, 283 colours
+SLOW tap the card: it opens close up 3.62 s
+PASS the card opened close up isn't blank - picture spread 72, 337 colours
+SLOW tap its photo: the photo opens full screen 1.67 s
+PASS the full-screen photo isn't black - picture spread 67, 127 colours
+SLOW tap the Masterpiece photo: it opens full screen 1.67 s
+SLOW the milestones reached come next 2.91 s
+SLOW Next goes to the next milestone 2.18 s
+SLOW Next goes to the next milestone 2.16 s
+PASS Next goes to the next milestone 0.01 s
+SLOW Nice! goes on to the circle 4.11 s
+PASS front card in the circle shows its picture - picture spread 62, 399 colours
+FAIL swipe left turns the circle
+FAIL swipe right turns it back
+SLOW tap the front card: it opens 1.95 s
+PASS the open card shows the photo and score, not a blank box - picture spread 64, 468 colours
+PASS tap the open card's photo: full screen 1.47 s
+PASS the full-screen photo isn't black - picture spread 64, 222 colours
+PASS tap the photo: the guide hides 0.27 s
+PASS tap again: the guide comes back 0.26 s
+PASS hold the photo: share and save menu 0.50 s
+PASS the photo menu offers Save to my phone
+SLOW back buttons return to the circle 1.60 s
+SLOW hold the front card: its menu 2.55 s
+PASS the card menu offers Share, Save to my phone and Delete
+SLOW Save to my collection 2.31 s
+SLOW the saved card says so when held 2.13 s
+SLOW See the summary asks about the cards not saved 2.01 s
+SLOW No, go back stays on the circle 2.34 s
+SLOW the Collection tab asks first 2.85 s
+SLOW Yes, delete opens the collection 1.81 s
+PASS the saved card is in the collection
+PASS the Settings tab opens 0.54 s
+PASS Settings: card back Red can be picked
+PASS Settings: card back Indigo can be picked
+PASS the Learn tab opens 0.01 s
+PASS Learn: the Rule of thirds tab opens 0.53 s
+PASS Learn: tapping the picture hides the guide 0.55 s
+PASS the Take a look tab goes home 1.10 s
+PASS the camera screen opens with its buttons 0.79 s
+PASS the camera screen shows Sport mode and Done
+PASS Done leaves the camera 0.98 s
+NOTE the camera can't run in a browser: tests/test_app_flow.py presses its shutter, sound, switch and Done

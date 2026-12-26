@@ -1,0 +1,12 @@
+00-home: OK 'Choose photos'
+take a look boxes: [[16, 680, 380, 80]]
+tap 'Next' at [16, 654, 380, 61] of 4
+tap 'Next' at [16, 654, 380, 61] of 4
+tap 'Next' at [16, 654, 380, 61] of 4
+00b-masterpiece: OK 'Secret rating found'
+tap 'See your cards' at [16, 654, 380, 61] of 4
+tap 'Next' at [16, 561, 380, 61] of 4
+tap 'Next' at [16, 561, 380, 61] of 4
+tap 'Next' at [16, 561, 380, 61] of 4
+tap 'Nice!' at [16, 561, 380, 61] of 4
+01-circle: OK 'You have a Good Eye'
