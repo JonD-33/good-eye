@@ -17,6 +17,21 @@ class FakePage:
         if getattr(self, "dialogs", None): self.dialogs.pop()
 
 
+
+async def through_reveals(page, body):
+    """Goes past the first-of-a-gem reveals and any milestone celebrations, the way a person taps on."""
+    for _ in range(30):
+        if page.views and page.views[-1].route == "/milestone":
+            page.views[-1].controls[0].content.controls[-1].on_click(None)
+            continue
+        c = getattr(body, "content", None)
+        first = getattr(c, "controls", None)
+        if first and isinstance(first[0], ft.Text) and (str(first[0].value).startswith("Your first") or
+                                                        first[0].value == "Secret rating found"):
+            first[-1].on_click(None)
+            continue
+        break
+
 def test_main_flow(tmp_path, monkeypatch):
     import main as app
     paths = []
@@ -33,6 +48,7 @@ def test_main_flow(tmp_path, monkeypatch):
         page = FakePage(); await app.main(page)
         body = page.controls[0].content
         await body.content.controls[-2].on_click(None)         # Take a look
+        await through_reveals(page, body)
         circ_col = body.content.controls[0]                     # the card circle
         stack = circ_col.controls[1].content
         assert len(circ_col.controls[2].controls) == 3          # near-same shots are kept too: 3 cards
@@ -164,6 +180,7 @@ def test_big_pick_in_groups_of_ten(tmp_path, monkeypatch):
         page = FakePage(); await app.main(page)
         body = page.controls[0].content
         await body.content.controls[-2].on_click(None)          # Take a look (picks 13)
+        await through_reveals(page, body)
         col = body.content
         assert len(col.controls[0].controls[2].controls) == 10   # 10 cards on the first circle
         for _ in range(200):                                     # let the last 3 finish behind the circle
@@ -257,7 +274,7 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
         row = page.appbar.title.controls[0]
         logo, best, cards, camera = row.controls[0], row.controls[2], row.controls[3], row.controls[4]
         assert camera.visible and not best.visible and cards.content.controls[1].value == "0"
-        camera.on_click(None); await asyncio.sleep(0.2)
+        camera.on_click(None); await asyncio.sleep(1.0)       # the camera settles before the first photo
         assert len(page.views) == 1
         view = page.views[-1]
         assert view.route == "/camera"
@@ -290,10 +307,13 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
         await flip.on_click(None); await flip.on_click(None)
         assert opened == ["back", "front", "back"]
         await right.controls[2].on_click(None)                   # Done, on the right
+        assert page.views and page.views[-1].route == "/milestone"   # a first Sport mode burst: a milestone
+        await through_reveals(page, page.controls[0].content)
         home = page.controls[0].content.content
         assert home.controls[0].controls[0].visible is False     # no count line once photos are picked
         assert page.views == []
         await home.controls[-2].on_click(None)                   # Take a look
+        await through_reveals(page, page.controls[0].content)
         assert cards.content.controls[1].value == "0" and not best.visible   # nothing saved yet
         circ = page.controls[0].content.content.controls[0]
         stack = circ.controls[1].content

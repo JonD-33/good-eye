@@ -91,8 +91,9 @@ def gleam_loop(w, h, path):
     edge = int(w * 0.03) + 2                       # the silver frame's width on the card
     keep = Image.new("L", (w, h), 255); ImageDraw.Draw(keep).rectangle([edge, edge, w - 1 - edge, h - 1 - edge], fill=0)
     frames = []
-    for f in range(48):
-        im = one(f / 48 * 3.6 / 1.8 % 1)
+    n = 144                                        # three times slower than before (FJ, Dec 26): a lap in 5.4 s
+    for f in range(n):
+        im = one(f / n * 2 % 1)
         im.putalpha(Image.fromarray(np.minimum(np.array(im.getchannel("A")), np.array(keep))))
         frames.append(im)
     save_anim(frames, path, 75)
@@ -108,11 +109,12 @@ def specks(path, px=90):
     """Three small squares in a diagonal line, each touching the next at its top right corner, rising to the right
     (FJ, Dec 26: squares, not dots). Drawn at three times the size it shows at (30 points), so the edges stay sharp."""
     im = Image.new("RGBA", (px, px), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    s = round(px * 0.2)
-    x0, y0 = (px - 3 * s) // 2, (px + 3 * s) // 2 - s       # the bottom left square
+    s = round(px * 0.2)                                      # one step along the diagonal
+    q = round(s * 0.8)                                       # each square a little smaller, so they don't touch
+    x0, y0 = (px - 3 * s) // 2, (px + 3 * s) // 2 - s       # the bottom left square's step
     for j in range(3):
-        x, y = x0 + j * s, y0 - j * s
-        d.rectangle([x, y, x + s - 1, y + s - 1], fill=(255, 255, 255, 235))
+        x, y = x0 + j * s + (s - q) // 2, y0 - j * s + (s - q) // 2
+        d.rectangle([x, y, x + q - 1, y + q - 1], fill=(255, 255, 255, 235))
     g = im.filter(ImageFilter.GaussianBlur(px / 70)); g.alpha_composite(im)
     g.save(path, optimize=True)
 

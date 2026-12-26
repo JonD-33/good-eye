@@ -61,3 +61,26 @@ def test_good_eye_boost_once(tmp_path):
     p = tmp_path / "g.json"; collection.save(st, p)
     back = collection.load(p)
     assert back.good_eye_given and back.photos_seen == 12
+
+
+def test_milestones_and_first_reveals():
+    """The first card of each gem gets one reveal, ever; milestones are earned once each."""
+    from pathlib import Path
+    from goodeye import collection, milestones, session
+    st = collection.Store()
+    def card(score, tier, parts=()):
+        return session.Card(Path("p.jpg"), Path("p_goodeye.jpg"), score, score, tier, 1, [], None, parts=list(parts))
+    a, b, c = card(62, "Sapphire"), card(66, "Sapphire"), card(84, "Ruby", [(10, "golden spiral")])
+    st.photos_seen = 3
+    first = milestones.note_graded(st, [a, b, c])
+    assert first == [b, c]                                  # lowest gem first, the best card of each
+    assert milestones.note_graded(st, [card(68, "Sapphire")]) == []      # never again for the same gem
+    got = [t for t, _ in milestones.check(st)]
+    assert "First photo graded" in got and "First golden spiral" in got and "First Ruby" in got
+    assert milestones.check(st) == []                       # each one once
+    st.cards = [{"tier": "Ruby", "path": f"r{i}"} for i in range(10)]
+    assert [t for t, _ in milestones.check(st)] == ["10 Rubies"]
+    st.cards += [{"tier": "Masterpiece", "path": f"m{i}"} for i in range(3)]
+    assert "3 Masterpieces" in [t for t, _ in milestones.check(st)]
+    titles = [p[0] for p in milestones.progress(st)]
+    assert "50 Quartz cards" in titles and "10 Masterpieces" in titles and "30 Masterpieces" not in titles

@@ -47,12 +47,12 @@ def test_tier_rules():
     base = dict(sharpness=100, exposure=100, level=100, composition=100, tilt=0, on_thirds=False,
                 on_golden_ratio=True, technical=100, color=100)
     plain = metrics.Rating(**base)
-    assert plain.score == 84 and rarity.tier(plain) == "Ruby"         # perfectly taken, golden spiral, nothing else
-    assert plain.parts == [(24, "golden spiral")] and plain.bonus == 24
+    assert plain.score == 78 and rarity.tier(plain) == "Emerald"      # perfectly taken, golden spiral, a clear subject
+    assert plain.parts == [(10, "golden spiral"), (8, "clear subject")] and plain.bonus == 18
     best = metrics.Rating(finds=["Smile", "Leading lines", "Symmetry", "Natural frame"], golden_hour=True, **base)
     assert best.score == 100 and rarity.tier(best) == "Masterpiece"
     assert best.bonus == 40 and sum(p for p, _ in best.parts) == 40     # the parts add up to the bonus
-    assert ("golden hour" in [n for _, n in best.parts]) and best.parts[0] == (24, "golden spiral")
+    assert ("golden hour" in [n for _, n in best.parts]) and (10, "golden spiral") in best.parts
     assert [rarity.tier_for(s) for s in (59, 60, 70, 80, 90, 95, 97)] == \
         ["Quartz", "Sapphire", "Emerald", "Ruby", "Diamond", "Diamond", "Masterpiece"]
     blurry = dict(base, sharpness=10, exposure=20, level=20, composition=20, technical=60, color=40)

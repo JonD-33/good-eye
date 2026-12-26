@@ -177,17 +177,26 @@ if b:
     b = min(b, key=lambda r: r[2] * r[3]); t1 = time.time(); click_at(b[0] + b[2] / 2, b[1] + b[3] / 2)
     t = wait_for("Polishing", 6)
     record("Take a look starts the loading ring", t is not None, t)
-    t = wait_for("Secret rating found", 120)
-    record("photos polished and the first Masterpiece shows", t is not None, None,
+    t = wait_for("Your first", 120)
+    record("photos polished and the first new-gem reveal shows", t is not None, None,
            f"{time.time() - t1:.1f} s for {len(os.listdir('tools/screen_photos')) if os.path.isdir('tools/screen_photos') else '?'} photos")
 else:
     record("Take a look button", False, note="not found")
 
-# the first Masterpiece screen: its card, a tap on the card, a tap on its photo
-time.sleep(1.5); shot("01-masterpiece")
-head = box_for("Masterpiece", biggest=True); hint = box_for("Tap the photo to see it")
+# the reveals: one for each gem got for the first time, the Masterpiece last, then any milestones
+time.sleep(1.2); shot("01a-first-reveal")
+seen = 0
+while find("Next") and not find("Secret rating found") and seen < 6:
+    seen += 1
+    tap("Next", "Tap the photo to see it", f"reveal {seen}: Next goes to the next gem", secs=6)
+    time.sleep(0.8)
+record("each new gem gets its own reveal", seen >= 1, note=f"{seen + 1} reveals")
+time.sleep(1.0); shot("01-masterpiece")
+head = box_for("Secret rating found"); hint = box_for("Tap the photo to see it")
 if head and hint:
-    card = [VW / 2 - 120, head[1] + head[3] + 40, 240, max(60, hint[1] - head[1] - head[3] - 60)]
+    record("the Masterpiece reveal fits with no scrolling", bool(find("See your cards")) and
+           box_for("See your cards")[1] + 40 < VH)
+    card = [VW / 2 - 120, head[1] + head[3] + 30, 240, max(60, hint[1] - head[1] - head[3] - 50)]
     picture_ok("first Masterpiece card shows its picture", card)
     tap_at(VW / 2, card[1] + card[3] * 0.75, "Back", "tap the card: it opens close up")
     shot("02-masterpiece-card-open")
@@ -201,7 +210,17 @@ if head and hint:
     back()
 else:
     record("first Masterpiece screen", False, note="its heading or hint is missing")
-tap("See your cards", "Swipe to turn", "See your cards opens the circle", secs=10)
+tap("See your cards", "Milestone reached", "the milestones reached come next", secs=8)
+time.sleep(1.5); shot("03b-milestone")
+for _ in range(8):                                 # each milestone: the burst, the medal, its name
+    if find("Next") and find("Milestone reached"):
+        tap("Next", "Milestone reached", "Next goes to the next milestone", secs=4)
+    elif find("Nice!"):
+        tap("Nice!", "Swipe to turn", "Nice! goes on to the circle", secs=10)
+        break
+    else:
+        break
+
 time.sleep(2.0); shot("04-circle")
 
 # the card circle
@@ -279,7 +298,6 @@ if find("Take a photo"):                        # the camera screen's layout (a 
     shot("14-camera")
     record("the camera screen shows Sport mode and Done", bool(find("Sport")) and bool(find("Done")))
     tap("Done", "Choose photos", "Done leaves the camera")
-    tap("Done", "Choose photos", "a second Done is harmless", secs=3)
 lines.append("NOTE the camera can't run in a browser: tests/test_app_flow.py presses its shutter, sound, switch and Done")
 
 with open(os.path.join(OUT, f"qa-{MODE}.txt"), "w") as f:

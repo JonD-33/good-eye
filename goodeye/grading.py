@@ -23,10 +23,11 @@ EXTRA_FINDS = {
     "Golden hour light": 6, "Blue hour light": 5, "Sunset": 4, "Side light": 3, "Backlight": 3,
     "Color pop": 4, "Complementary colors": 3, "Vibrant color": 2,
     "Smile": 4, "Whole group": 4, "Looking at the camera": 3,
-    "People": 8, "Scenery": 7, "Beautiful sky": 8, "Dramatic clouds": 4,
+    "People": 8, "Clear subject": 8, "Scenery": 7, "Beautiful sky": 8, "Dramatic clouds": 4,
     "Full moon": 5, "Rainbow": 5,
 }
-PLACEMENT = {"golden": ("golden spiral", 24), "thirds": ("rule of thirds", 22), "centre": ("balanced center", 20)}
+PLACEMENT = {"golden": ("golden spiral", 10), "thirds": ("rule of thirds", 22), "centre": ("balanced center", 20)}
+# the golden spiral now counts only with the subject right at its eye, and gives up to 10 (FJ, Dec 26)
 COMPOSITION_CAP, EXTRA_CAP = 30, 10
 CARD_NAME = {
     "Leading lines": "leading lines", "Symmetry": "symmetry", "Natural frame": "natural frame",
@@ -37,7 +38,7 @@ CARD_NAME = {
     "Side light": "side light", "Backlight": "backlight", "Color pop": "color pop",
     "Complementary colors": "matching colors", "Vibrant color": "vibrant color",
     "Smile": "smile", "Whole group": "whole group", "Looking at the camera": "eyes on camera",
-    "People": "people", "Scenery": "scenery", "Beautiful sky": "beautiful sky", "Dramatic clouds": "dramatic clouds",
+    "People": "people", "Clear subject": "clear subject", "Scenery": "scenery", "Beautiful sky": "beautiful sky", "Dramatic clouds": "dramatic clouds",
     "Full moon": "full moon", "Rainbow": "rainbow",
 }
 BONUS = {**COMPOSITION_FINDS, **EXTRA_FINDS}       # every find and its points

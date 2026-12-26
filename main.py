@@ -9,6 +9,7 @@ from circle import (CardCircle, tier_name, silver_frame, preview_of, card_bg, st
                     card_picture, open_card_view, PEARL, ELITE_GLOW)
 from goodeye import cardbacks
 from goodeye import learn
+from goodeye import milestones
 
 BG = "#0B0C11"; PANEL = "#151720"; TXT = "#ECEEF5"; SUB = "#969CB2"
 VIOLET = "#7C5CFF"; CYAN = "#26C6FA"
@@ -386,7 +387,8 @@ async def main(page: ft.Page):
         hint = st.shooting_tips and not st.tips_hint_seen and any(getattr(c, "tip", None) for c in cards)
         # room left for the circle itself: the screen less the top bar, tabs, Summary button, headings and hint
         ph = page.height if isinstance(getattr(page, "height", None), (int, float)) and page.height else None
-        room = (ph - 380 - (46 if hint else 0)) if ph else None
+        more = len(state.get("groups", [])) > 1 or state.get("waiting", 0) > 0   # a line or button for the next cards
+        room = (ph - 380 - (46 if hint else 0) - (60 if more else 0)) if ph else None
         pw = page.width if isinstance(getattr(page, "width", None), (int, float)) and page.width else 400
         circ = CardCircle(page, cards, store.settings, TIER_COLOR, open_photo, lambda: show(summary_view()),
                           on_hold=on_hold, height=room, width=pw - 32)   # the room inside the side margins
@@ -396,7 +398,8 @@ async def main(page: ft.Page):
                  big_button("See the summary", lambda e: leave_then(lambda: show(summary_view())))]
         if hint:
             parts.insert(1, tips_hint())                # one time only: where to turn tips off
-        col = ft.Column(parts, expand=True)
+        circ.view.expand = False                         # each part keeps its own room, so nothing sits on another,
+        col = ft.Column(parts, expand=True, scroll=ft.ScrollMode.AUTO, spacing=8)   # and a small screen scrolls
         show(col, ring=True)
         circ.is_shown = lambda: body.content is col     # the sparkles stop once you leave the circle
         circ.start()
@@ -439,7 +442,7 @@ async def main(page: ft.Page):
         if k + 1 < len(state.get("groups", [])):
             n = len([c for c in state["groups"][k + 1] if not c.deleted])
             extra.append(ft.OutlinedButton("See the next card" if n == 1 else f"See the next {n} cards", icon=ft.Icons.STYLE,
-                                           on_click=lambda e: show_circle(k + 1)))
+                                           on_click=lambda e: run_reveals(lambda: show_circle(k + 1))))
         elif state.get("waiting", 0) > 0:
             lines.append("Your other photos are still being polished.")
 
@@ -455,8 +458,8 @@ async def main(page: ft.Page):
                     text_align=ft.TextAlign.CENTER),
             *hero,
             ft.Row(tiles, spacing=8),
-            *[ft.Text(f"Unlocked: {u}", color="#FFC440", weight=ft.FontWeight.BOLD)
-              for u in state["news"].get("unlocked", []) if store.settings.rarities],
+            *[ft.Text(f"Milestone: {u}", color="#FFC440", weight=ft.FontWeight.BOLD)
+              for u in state["news"].get("milestones", []) if store.settings.rarities],
             *[ft.Text(t, color=SUB, size=13, text_align=ft.TextAlign.CENTER) for t in lines],
             *extra,
             big_button("Back to Take a look", back),
@@ -538,24 +541,37 @@ async def main(page: ft.Page):
             state["bg"] = asyncio.create_task(polish_rest(chunks[1:], o))
         if not store.settings.card_reveal:
             show(plain_view()); return
-        if state["news"].get("first_masterpiece") and store.settings.rarities:
-            show(masterpiece_view()); return
-        show_circle(0)
+        run_reveals(lambda: show_circle(0))      # a first card of a gem, and any milestones, come first
 
     def add_group(cards):
         """New cards wait as not saved; holding a card saves or deletes it."""
-        collection.good_eye_boost(store, cards)          # once per install, in a new user's first 10 to 20 photos
+        collection.good_eye_boost(store, cards)          # once per install, a nudge for a good photo in the first 20
+        if os.environ.get("GOODEYE_DEMO_MASTER") and not any(c.tier == rarity.SECRET for c in cards) and cards:
+            best = max(cards, key=lambda c: c.after)    # only for the automatic screen check: show a Masterpiece
+            lift = rarity.FLOOR["Masterpiece"] - best.after
+            if lift > 0:
+                best.parts = [(lift, collection.GOOD_EYE)] + list(best.parts or [])
+                best.after = rarity.FLOOR["Masterpiece"]; best.tier = rarity.SECRET; best.stars = 6
         state["groups"].append(cards); state["cards"].extend(cards)
         collection.add_pending(store, cards)
+        firsts = milestones.note_graded(store, cards)    # gems got for the first time ever: one reveal each
+        if store.settings.rarities:
+            state.setdefault("reveal_q", []).extend(firsts)
         if any(c.tier == rarity.SECRET for c in cards) and not store.seen_secret:
             store.seen_secret = True; state["news"]["first_masterpiece"] = True
+        if store.settings.rarities:
+            state.setdefault("milestone_q", []).extend(milestones.check(store))
         collection.save(store)
 
     # ---------- hold a card: save or delete ----------
     def save_card(c):
         news = collection.keep(store, c); c.kept = True
         state["news"]["unlocked"] = state["news"].get("unlocked", []) + news.get("unlocked", [])
+        new = milestones.check(store) if store.settings.rarities else []
+        state["news"]["milestones"] = state["news"].get("milestones", []) + [t for t, _ in new]
         collection.save(store); refresh_bar()
+        if new:
+            celebrate(new)                              # 10 Rubies saved, and so on: celebrated right away
 
     def delete_card(c):
         collection.delete_copy(store, c.output); c.deleted = True
@@ -742,7 +758,7 @@ async def main(page: ft.Page):
             n = len([c for c in state["groups"][k + 1] if c.skipped is None])
             status_box.content = ft.OutlinedButton("See the next card" if n == 1 else f"See the next {n} cards",
                                                    icon=ft.Icons.STYLE,
-                                                   on_click=lambda e: leave_then(lambda: show_circle(k + 1)))
+                                                   on_click=lambda e: leave_then(lambda: run_reveals(lambda: show_circle(k + 1))))
         elif state.get("waiting", 0) > 0:
             i, n = state.get("bg_progress") or (0, GROUP)
             status_box.content = ft.Row([ft.ProgressRing(width=16, height=16, stroke_width=2, color=CYAN),
@@ -770,60 +786,181 @@ async def main(page: ft.Page):
                           grid, big_button("See the summary", lambda e: leave_then(lambda: show(summary_view())))],
                          expand=True)
 
-    def masterpiece_view():
-        """The first Masterpiece: the card itself, big, with its glow, then the way on to the circle."""
-        best = max((c for c in state["cards"] if c.tier == rarity.SECRET), key=lambda c: c.after, default=None)
+    def burst_behind(width, height, size):
+        """Light rays spreading out from the middle, turning slowly: the special-moment background."""
+        rays = ft.Container(ft.Image(src="ring/burst.webp", width=size, height=size, fit=ft.BoxFit.CONTAIN),
+                            width=size, height=size, left=(width - size) / 2, top=(height - size) / 2,
+                            rotate=ft.Rotate(0), ignore_interactions=True,
+                            animate_rotation=ft.Animation(6000, ft.AnimationCurve.LINEAR))
+
+        async def spin():
+            turn = 0.0
+            for _ in range(300):                  # stops once the screen is gone (update fails)
+                turn += math.pi / 4
+                rays.rotate = ft.Rotate(turn)
+                try:
+                    rays.update()
+                except Exception:
+                    return
+                await asyncio.sleep(6)
+        try:
+            page.run_task(spin)
+        except Exception:
+            pass
+        return rays
+
+    def reveal_view(best, then, last=True):
+        """The first card you ever get of a gem: the card itself, big, on the light burst, all on one screen
+        with no scrolling. The card says the gem and its stars, so there's no big title above it. You move on
+        when you're ready: there's no timer (FJ, Dec 26)."""
         W = page.width if isinstance(getattr(page, "width", None), (int, float)) and page.width else 400
         ph = page.height if isinstance(getattr(page, "height", None), (int, float)) and page.height else 800
-        # the card fills what's left once the heading and the button have their room
-        w = max(200, min(min(W, 520) - 48, (ph - 420) / 1.5))
-        parts = [ft.Text("Secret rating found", color="#E1D7FF", size=16, text_align=ft.TextAlign.CENTER),
-                 ft.Text("Masterpiece", size=36, weight=ft.FontWeight.BOLD, color="white",
-                         text_align=ft.TextAlign.CENTER),
-                 ft.Row([ft.Icon(ft.Icons.STAR, color="#D7C8FF", size=20) for _ in range(6)], spacing=3,
-                        alignment=ft.MainAxisAlignment.CENTER)]
-        if best is not None:                     # the card as one picture: the photo opens full screen, the rest of
-            def open_whole(e, b=best):           # the card opens the card on its own, close up
-                page.views.append(open_card_view(page, b, store.settings, open_photo, close_photo, "‹ Back"))
-                page.update()
-            try:
-                pic = card_picture(best, store.settings, w, aspect=1.5, hint=False,
-                                   on_photo=lambda e, b=best: open_photo(b.output, getattr(b, "guides", None)),
-                                   on_card=open_whole)
-                # light rays spreading out behind the card, turning slowly: a special unlock
-                big = w * 1.9
-                hpic = pic.height
-                rays = ft.Container(ft.Image(src="ring/burst.webp", width=big, height=big, fit=ft.BoxFit.CONTAIN),
-                                    width=big, height=big, left=(W - 32 - big) / 2, top=(hpic + 20 - big) / 2,
-                                    rotate=ft.Rotate(0), ignore_interactions=True,
-                                    animate_rotation=ft.Animation(6000, ft.AnimationCurve.LINEAR))
-                card_box = ft.Container(pic, left=(W - 32 - w) / 2, top=10,
-                                        shadow=ft.BoxShadow(blur_radius=60, spread_radius=6, color="#668C5CFF"))
-                parts.append(ft.Stack([rays, card_box], width=W - 32, height=hpic + 20,
-                                      clip_behavior=ft.ClipBehavior.NONE))
+        # the card takes what's left once the top bar, the tabs, the line above, the hint and the button have room
+        w = max(180, min(min(W, 520) - 48, (ph - 400) / 1.5))
+        first = "Secret rating found" if best.tier == rarity.SECRET else f"Your first {best.tier}"
+        parts = [ft.Text(first, color="#E1D7FF", size=16, weight=ft.FontWeight.W_600,
+                         text_align=ft.TextAlign.CENTER)]
 
-                async def spin_rays():
-                    turn = 0.0
-                    for _ in range(300):              # stops once the screen is gone (update fails)
-                        turn += math.pi / 4
-                        rays.rotate = ft.Rotate(turn)
-                        try:
-                            rays.update()
-                        except Exception:
-                            return
-                        await asyncio.sleep(6)
+        def open_whole(e, b=best):              # the card opens on its own, close up; its photo opens full screen
+            page.views.append(open_card_view(page, b, store.settings, open_photo, close_photo, "‹ Back"))
+            page.update()
+        try:
+            pic = card_picture(best, store.settings, w, aspect=1.5, hint=False,
+                               on_photo=lambda e, b=best: open_photo(b.output, getattr(b, "guides", None)),
+                               on_card=open_whole)
+            hpic = pic.height
+            box_w = min(W, 520) - 32
+            glow = "#668C5CFF" if best.tier != rarity.SECRET else "#998C6CFF"
+            card_box = ft.Container(pic, left=(box_w - w) / 2, top=10, scale=0.6, opacity=0,
+                                    animate_scale=ft.Animation(700, ft.AnimationCurve.EASE_OUT_BACK),
+                                    animate_opacity=ft.Animation(400, ft.AnimationCurve.EASE_OUT),
+                                    shadow=ft.BoxShadow(blur_radius=60, spread_radius=6, color=glow))
+            parts.append(ft.Stack([burst_behind(box_w, hpic + 20, w * 1.9), card_box], width=box_w,
+                                  height=hpic + 20, clip_behavior=ft.ClipBehavior.NONE))
+
+            async def pop_in():                  # the card pops in on the light
+                await asyncio.sleep(0.08)
+                card_box.scale = 1; card_box.opacity = 1
                 try:
-                    page.run_task(spin_rays)
+                    card_box.update()
                 except Exception:
                     pass
-                parts.append(ft.Text("Tap the photo to see it, or the card to open it", color=SUB, size=12,
-                                     text_align=ft.TextAlign.CENTER))
+            try:
+                page.run_task(pop_in)
+            except Exception:
+                card_box.scale = 1; card_box.opacity = 1
+            parts.append(ft.Text("Tap the photo to see it, or the card to open it", color=SUB, size=12,
+                                 text_align=ft.TextAlign.CENTER))
+        except Exception:
+            pass
+        parts.append(big_button("See your cards" if last else "Next", lambda e: then()))
+        return ft.Column(parts, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8, expand=True)
+
+    def masterpiece_view():
+        """Older name: the reveal of the best Masterpiece in these photos."""
+        best = max((c for c in state["cards"] if c.tier == rarity.SECRET), key=lambda c: c.after, default=None)
+        return reveal_view(best, lambda: show_circle(0)) if best else ft.Column([])
+
+    def run_reveals(then):
+        """Shows each waiting first-of-a-gem reveal in turn, then any milestones reached, then goes on."""
+        q = state.setdefault("reveal_q", [])
+        if q and store.settings.rarities and store.settings.card_reveal:
+            c = q.pop(0)
+            show(reveal_view(c, lambda: run_reveals(then), last=not q), ring=True)
+            return
+        q.clear()
+        news = state.setdefault("milestone_q", [])
+        if news:
+            items = list(news); news.clear()
+            celebrate(items, then)
+            return
+        then()
+
+    def celebrate(items, then=None):
+        """A milestone reached: the light burst, a medal popping in, its name, and a button to go on."""
+        if not items:
+            if then:
+                then()
+            return
+        title, desc = items[0]
+        rest = items[1:]
+        W = page.width if isinstance(getattr(page, "width", None), (int, float)) and page.width else 400
+        size = min(W, 520) * 1.2
+        medal = ft.Container(ft.Icon(ft.Icons.EMOJI_EVENTS, color="#FFE08A", size=72), width=132, height=132,
+                             border_radius=66, alignment=ft.Alignment(0, 0), scale=0.3, opacity=0,
+                             gradient=ft.RadialGradient(colors=["#7C5CFF", "#3A1F8C"]),
+                             border=ft.Border.all(4, "#FFD25A"),
+                             shadow=[ft.BoxShadow(blur_radius=40, spread_radius=4, color="#B08C6CFF"),
+                                     ft.BoxShadow(blur_radius=24, color="#80FFD25A")],
+                             animate_scale=ft.Animation(800, ft.AnimationCurve.ELASTIC_OUT),
+                             animate_opacity=ft.Animation(300, ft.AnimationCurve.EASE_OUT))
+        heading = ft.Text("Milestone reached", size=16, color="#E1D7FF", weight=ft.FontWeight.W_600,
+                          text_align=ft.TextAlign.CENTER, opacity=0,
+                          animate_opacity=ft.Animation(500, ft.AnimationCurve.EASE_OUT))
+        name = ft.Text(title, size=30, weight=ft.FontWeight.BOLD, color="white", text_align=ft.TextAlign.CENTER,
+                       opacity=0, animate_opacity=ft.Animation(500, ft.AnimationCurve.EASE_OUT),
+                       style=ft.TextStyle(shadow=[ft.BoxShadow(blur_radius=14, color="#B08C6CFF")]))
+        what = ft.Text(desc, size=14, color=SUB, text_align=ft.TextAlign.CENTER, opacity=0,
+                       animate_opacity=ft.Animation(500, ft.AnimationCurve.EASE_OUT))
+        stage_h = size * 0.75
+        stage = ft.Stack([burst_behind(min(W, 520) - 32, stage_h, size),
+                          ft.Container(medal, left=(min(W, 520) - 32 - 132) / 2, top=(stage_h - 132) / 2)],
+                         width=min(W, 520) - 32, height=stage_h, clip_behavior=ft.ClipBehavior.NONE)
+
+        def go_on(e=None):
+            if page.views and page.views[-1].route == "/milestone":
+                page.views.pop(); page.update()
+            if rest:
+                celebrate(rest, then)
+            elif then:
+                then()
+        label = "Next" if rest else "Nice!"
+        page.views.append(ft.View(route="/milestone", bgcolor="#15122F", padding=16, controls=[
+            ft.Container(ft.Column([ft.Container(height=20), heading, stage, name, what, ft.Container(height=8),
+                                    big_button(label, go_on)],
+                                   horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10),
+                         expand=True, alignment=ft.Alignment(0, -0.6),
+                         gradient=ft.RadialGradient(center=ft.Alignment(0, -0.2), radius=0.9,
+                                                    colors=["#35246E", "#211A50", "#15122F"]))]))
+        page.update()
+
+        async def play():                         # the medal pops in on the light, then the words appear
+            await asyncio.sleep(0.15)
+            medal.scale = 1; medal.opacity = 1
+            try:
+                page.update()
+            except Exception:
+                return
+            await asyncio.sleep(0.45)
+            heading.opacity = name.opacity = 1
+            await asyncio.sleep(0.2)
+            what.opacity = 1
+            try:
+                page.update()
             except Exception:
                 pass
-        parts += [ft.Text("The top rating in Good Eye: 6 stars.", color=TXT, text_align=ft.TextAlign.CENTER),
-                  big_button("See your cards", lambda e: show_circle(0))]
-        return ft.Column(parts, horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8,
-                         scroll=ft.ScrollMode.AUTO, expand=True)
+        try:
+            page.run_task(play)
+        except Exception:
+            medal.scale = medal.opacity = heading.opacity = name.opacity = what.opacity = 1
+
+    def milestones_view():
+        """Every milestone: the ones you've reached with their medal, the rest with how far along you are."""
+        rows = []
+        for title, desc, have, need, done in milestones.progress(store):
+            rows.append(ft.Container(ft.Row([
+                ft.Icon(ft.Icons.EMOJI_EVENTS if done else ft.Icons.LOCK_OUTLINE,
+                        color="#FFC440" if done else "#5A5F78", size=26),
+                ft.Column([ft.Text(title, color=TXT if done else SUB, weight=ft.FontWeight.BOLD, size=15),
+                           ft.Text(desc if done or need == 1 else f"{have} of {need}", color=SUB, size=12)],
+                          spacing=1, expand=True)], spacing=12),
+                bgcolor="#1C183C" if done else PANEL, border_radius=12, padding=12,
+                border=ft.Border.all(1, "#8C6EFF") if done else None))
+        page.views.append(ft.View(route="/milestones", bgcolor="#15122F", padding=16, controls=[
+            ft.TextButton("‹ Back", on_click=lambda e: close_photo()),
+            ft.Text("Milestones", size=24, weight=ft.FontWeight.BOLD, color=TXT),
+            ft.Column(rows, spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)]))
+        page.update()
 
     # ---------- collection ----------
     def collection_view():
@@ -856,13 +993,17 @@ async def main(page: ft.Page):
                 ft.Text("?" if hidden else str(n[t]), size=22, weight=ft.FontWeight.BOLD, color=TXT), name],
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2),
                 border_radius=14, padding=ft.Padding.symmetric(vertical=8, horizontal=2), expand=True, **look))
-        nxt = collection.next_unlock(store)
-        unlock = ([ft.Container(ft.Column([
-            ft.Text("Next unlock", color=SUB, size=12),
-            ft.Row([ft.Text(nxt[0], color=TXT, weight=ft.FontWeight.BOLD), ft.Text(f"{nxt[3]} of {nxt[2]} {nxt[1]}", color="#FFC440")],
+        prog = milestones.progress(store)
+        earned = sum(1 for p_ in prog if p_[4])
+        nxt = milestones.next_one(store)
+        unlock = [ft.Container(ft.Column([
+            ft.Row([ft.Row([ft.Icon(ft.Icons.EMOJI_EVENTS, color="#FFC440", size=18),
+                            ft.Text("Milestones", color=TXT, weight=ft.FontWeight.BOLD)], spacing=6, tight=True),
+                    ft.Text(f"{earned} of {len(prog)}  ›", color="#FFC440")],
                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
-            ft.ProgressBar(value=min(1, nxt[3] / nxt[2]), color=TIER_COLOR[nxt[1]], bgcolor="#2C2F40")]),
-            bgcolor=PANEL, border_radius=16, padding=14)] if nxt else [])
+            *([ft.Text(f"Next: {nxt[0]}, {nxt[1]} of {nxt[2]}", color=SUB, size=12),
+               ft.ProgressBar(value=min(1, nxt[1] / nxt[2]), color="#FFC440", bgcolor="#2C2F40")] if nxt else [])]),
+            bgcolor=PANEL, border_radius=16, padding=14, on_click=lambda e: milestones_view())]
         def mini_card(c):
             """A small copy of the approved card: square corners, bold silver frame, the card back picked in
             Settings (indigo by default), the tier colour only on the name."""
@@ -1133,6 +1274,8 @@ async def main(page: ft.Page):
             ft.Container(height=2, gradient=GRAD)], spacing=10, tight=True))
     refresh_bar()
 
+    camera_done = {}
+
     async def open_camera(e=None):
         """The phone camera inside Good Eye. Every photo you take goes into your sights."""
         import flet_camera as fc
@@ -1189,6 +1332,15 @@ async def main(page: ft.Page):
         saving = []
 
         def save_shot(data):
+            """Saves one photo. A photo that came out all black (the camera gave an empty picture) isn't kept."""
+            try:
+                import io
+                from PIL import Image as _I
+                im = _I.open(io.BytesIO(data)); im.draft("L", (160, 160)); im = im.convert("L"); im.thumbnail((160, 160))
+                if max(im.getextrema()) < 12:
+                    return None
+            except Exception:
+                pass
             folder = collection.data_dir() / "camera"
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / f"goodeye_{time.strftime('%Y%m%d_%H%M%S')}_{time.time_ns() % 10**9}_{len(shots)}.jpg"
@@ -1197,9 +1349,14 @@ async def main(page: ft.Page):
 
         async def keep(data):
             try:
-                shots.append(await asyncio.to_thread(save_shot, data))
+                path = await asyncio.to_thread(save_shot, data)
             except Exception:
                 return
+            if path is None:
+                note.value = "That photo came out black, so it wasn't kept. Try again with more light or the flash."
+                note.visible = True; page.update()
+                return
+            shots.append(path)
             taken.value = f"{len(shots)} taken"
             page.update()
 
@@ -1292,7 +1449,7 @@ async def main(page: ft.Page):
                     if busy["stop"]:
                         break
                     sport_btn.content.controls[1].value = f"{k + 1} of 10"; page.update()
-                    if await take_one(feedback=k == 0 or k % 3 == 0, screen_flash=False):
+                    if await take_one(screen_flash=False):      # the shutter sound for every one of the 10
                         got += 1
                     else:
                         break                             # the camera stopped answering: end the burst
@@ -1304,6 +1461,8 @@ async def main(page: ft.Page):
                         pass
                 sport_btn.content.controls[1].value = "Sport"
                 busy["sport"] = False; ready(True)
+            if got:
+                store.sport_bursts += 1; collection.save(store)
             note.value = f"Sport mode took {got} photos." if got == 10 else f"Sport mode took {got} of 10 photos."
             page.update()
             await asyncio.sleep(2.5)
@@ -1329,6 +1488,8 @@ async def main(page: ft.Page):
             if shots:
                 await add_paths(state["paths"] + shots)
             go_tab(0)
+            if store.settings.rarities:
+                celebrate(milestones.check(store))     # a first Sport mode burst
             page.update()
 
         lenses = {"all": [], "now": None}
@@ -1345,11 +1506,6 @@ async def main(page: ft.Page):
                 await cam.initialize(other[0], fc.ResolutionPreset.VERY_HIGH, enable_audio=False)
                 lenses["now"] = other[0]
                 flash_state["i"] = 0; flash_btn.icon = ft.Icons.FLASH_OFF; flash_btn.icon_color = "white"
-                try:
-                    zoom["min"], zoom["max"] = await cam.get_min_zoom_level(), await cam.get_max_zoom_level()
-                    zoom["now"] = zoom["min"]
-                except Exception:
-                    pass
             except Exception:
                 pass
             page.update()
@@ -1409,14 +1565,9 @@ async def main(page: ft.Page):
                                   icon_color="#FFC440" if store.settings.camera_timer else "white", icon_size=26,
                                   tooltip="Timer off", on_click=timer_tap)
 
-        def line(vertical):
-            return ft.Container(bgcolor="#8CFFFFFF", width=1.2 if vertical else None, height=None if vertical else 1.2)
-        grid = ft.Container(ft.Stack([
-            ft.Column([ft.Container(expand=1), line(False), ft.Container(expand=1), line(False),
-                       ft.Container(expand=1)], spacing=0, left=0, right=0, top=0, bottom=0),
-            ft.Row([ft.Container(expand=1), line(True), ft.Container(expand=1), line(True),
-                    ft.Container(expand=1)], spacing=0, left=0, right=0, top=0, bottom=0)]),
-            left=0, right=0, top=0, bottom=0, ignore_interactions=True, visible=store.settings.camera_grid)
+        # the thirds grid: one see-through picture with the lines on it, stretched over the live picture
+        grid = ft.Container(ft.Image(src="camera_grid.png", fit=ft.BoxFit.FILL), left=0, right=0, top=0, bottom=0,
+                            ignore_interactions=True, visible=store.settings.camera_grid)
 
         def grid_tap(e):
             """The thirds grid over the picture, which lines up with Good Eye's rule of thirds; remembered."""
@@ -1430,49 +1581,6 @@ async def main(page: ft.Page):
         grid_btn = ft.IconButton(ft.Icons.GRID_ON if store.settings.camera_grid else ft.Icons.GRID_OFF,
                                  icon_color="#FFC440" if store.settings.camera_grid else "white", icon_size=26,
                                  tooltip="Grid lines", on_click=grid_tap)
-
-        # tap the picture to focus and set the brightness there; pinch with two fingers to zoom
-        frame = {"w": 0.0, "h": 0.0}
-        zoom = {"min": 1.0, "max": 1.0, "now": 1.0, "base": 1.0, "busy": False}
-        ring = ft.Container(width=72, height=72, border_radius=36, border=ft.Border.all(2, "#FFC440"),
-                            opacity=0, left=0, top=0, ignore_interactions=True,
-                            animate_opacity=ft.Animation(600, ft.AnimationCurve.EASE_OUT))
-
-        def sized(e):
-            frame["w"], frame["h"] = float(e.width or 0), float(e.height or 0)
-
-        async def focus_at(e):
-            p_ = getattr(e, "local_position", None)
-            if p_ is None or not frame["w"] or not frame["h"]:
-                return
-            x, y = max(0.0, min(1.0, p_.x / frame["w"])), max(0.0, min(1.0, p_.y / frame["h"]))
-            ring.left, ring.top, ring.opacity = p_.x - 36, p_.y - 36, 1
-            page.update()
-            try:
-                await cam.set_focus_point(ft.Offset(x, y))
-                await cam.set_exposure_point(ft.Offset(x, y))
-            except Exception:
-                pass                                     # some cameras can't focus on a point
-            await asyncio.sleep(0.9)
-            ring.opacity = 0
-            page.update()
-
-        def pinch_start(e):
-            zoom["base"] = zoom["now"]
-
-        async def pinch(e):
-            if getattr(e, "pointer_count", 1) < 2 or zoom["busy"]:
-                return
-            z = max(zoom["min"], min(zoom["max"], zoom["base"] * float(getattr(e, "scale", 1) or 1)))
-            if abs(z - zoom["now"]) < 0.03:
-                return
-            zoom["busy"] = True
-            try:
-                await cam.set_zoom_level(z); zoom["now"] = z
-            except Exception:
-                pass
-            finally:
-                zoom["busy"] = False
 
         sport_btn = ft.Container(ft.Row([ft.Icon(ft.Icons.DIRECTIONS_RUN, color="white", size=20),
                                          ft.Text("Sport", color="white", size=13, weight=ft.FontWeight.W_600)],
@@ -1493,16 +1601,14 @@ async def main(page: ft.Page):
                     await r
         page.on_keyboard_event = keys
 
-        page.views.append(ft.View(route="/camera", bgcolor="black", padding=0, data=done, controls=[
-            # the camera sits in the stack as before; a see-through layer over it catches the taps and pinches
-            ft.Stack([cam,
-                      ft.GestureDetector(content=ft.Container(bgcolor="#00000000"), on_tap_down=focus_at,
-                                         on_scale_start=pinch_start, on_scale_update=pinch,
-                                         on_size_change=sized, left=0, right=0, top=0, bottom=0),
-                      grid, ring,
-                      ft.Container(note, alignment=ft.Alignment(0, 0), padding=30, ignore_interactions=True),
-                      ft.Container(count_down, alignment=ft.Alignment(0, 0), left=0, right=0, top=0, bottom=0,
-                                   ignore_interactions=True),
+        camera_done["fn"] = done
+        # The camera's live picture sits in the stack exactly as in the build where it worked (Dec 25). The layer
+        # for tap to focus and pinch to zoom stopped the live picture on a phone, so it's left out for now.
+        page.views.append(ft.View(route="/camera", bgcolor="black", padding=0, controls=[
+            ft.Stack([cam, grid,
+                      ft.Container(ft.Column([count_down, note], tight=True,
+                                             horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+                                   alignment=ft.Alignment(0, 0), padding=30),
                       flash,
                       # the flash, the timer and the grid on the top left, over the picture
                       ft.Container(ft.Row([flash_btn, timer_btn, grid_btn], spacing=0), left=8, top=36),
@@ -1526,13 +1632,9 @@ async def main(page: ft.Page):
             # the phone asks once for camera access the first time this runs
             await cam.initialize(back[0], fc.ResolutionPreset.VERY_HIGH, enable_audio=False)
             lenses["all"], lenses["now"] = cams, back[0]
+            await asyncio.sleep(0.6)                         # let the camera settle its focus and light first
             cam_ok["on"] = True
             flip_btn.visible = len(cams) > 1                 # only shown when the phone has a second camera
-            try:
-                zoom["min"], zoom["max"] = await cam.get_min_zoom_level(), await cam.get_max_zoom_level()
-                zoom["now"] = zoom["min"]
-            except Exception:
-                pass
             page.update()
         except Exception as err:
             denied = any(w in str(err).lower() for w in ("denied", "permission", "access"))
@@ -1558,7 +1660,7 @@ async def main(page: ft.Page):
     def view_pop(e):
         if len(page.views) > 1:
             if page.views[-1].route == "/camera":       # the back gesture on the camera does what Done does
-                done_btn = getattr(page.views[-1], "data", None)
+                done_btn = camera_done.get("fn")
                 if callable(done_btn):
                     page.run_task(done_btn, None); return
             page.views.pop(); page.update()
@@ -1570,7 +1672,7 @@ async def main(page: ft.Page):
     if demo:
         from pathlib import Path as _P
         if os.environ.get("GOODEYE_DEMO_MASTER"):  # the check also shows the first-Masterpiece screen
-            store.photos_seen = 9
+            store.photos_seen = 0
         await add_paths(sorted(str(p) for p in _P(demo).glob("*.jpg")))
         if not os.environ.get("GOODEYE_DEMO_HOLD"):
             await start(None)

@@ -136,15 +136,23 @@ def _closest(p, lines):
     return min(abs(p - l) for l in lines)
 
 
-def composition(a: np.ndarray) -> dict:
-    x, y = subject_point(a)
+GOLDEN_NEAR = 0.05      # the subject must sit this close to the golden spiral's eye for the spiral to count
+
+
+def composition(a: np.ndarray, point=None) -> dict:
+    """Where the subject sits. `point` is the subject when it's known (the biggest face), else a guess from
+    detail and colour. The golden spiral only counts when the subject sits right at its eye (FJ, Dec 26: a
+    spiral whose eye lands on the gym equipment beside you isn't a golden spiral); otherwise it's the thirds
+    or the centre, whichever is closer."""
+    x, y = point if point is not None else subject_point(a)
     thirds = math.hypot(_closest(x, (1/3, 2/3)), _closest(y, (1/3, 2/3)))
     golden = math.hypot(_closest(x, (1 - PHI, PHI)), _closest(y, (1 - PHI, PHI)))
     centre = math.hypot(x - .5, y - .5)
-    best = min(thirds, golden, centre * 1.3)
+    on_golden = golden < GOLDEN_NEAR and golden <= min(thirds, centre * 1.3)
+    best = min(thirds, centre * 1.3, golden if on_golden else 9)
     score = float(np.clip(100 - best * 260, 0, 100))
-    kind = "golden" if golden <= min(thirds, centre * 1.3) else ("thirds" if thirds <= centre * 1.3 else "centre")
-    return {"point": (x, y), "on_thirds": thirds < 0.06, "on_golden_ratio": golden < 0.05,
+    kind = "golden" if on_golden else ("thirds" if thirds <= centre * 1.3 else "centre")
+    return {"point": (x, y), "on_thirds": thirds < 0.06, "on_golden_ratio": on_golden,
             "score": score, "kind": kind}
 
 
@@ -204,6 +212,11 @@ class Rating:
         comp = [place] + ([(v, CARD_NAME[f]) for f, v in COMPOSITION_FINDS.items() if f in self.finds]
                           if self.subject >= 0.5 else [])
         found = set(self.finds) | ({"Golden hour light"} if self.golden_hour else set())
+        # one bonus for having a clear subject, whatever it is: a person, a pet, a building or a view. A photo
+        # without people isn't quietly worth less (FJ, Dec 26). Smile and eyes on camera stay extras for people.
+        if "People" in found or (self.subject >= 0.8 and not self.dull):
+            found.add("Clear subject")
+        found.discard("People")
         if self.subject < 0.5:                     # little or nothing to look at: not scenery, a sunset or a backlit subject
             found -= {"Scenery", "Sunset", "Rainbow", "Full moon", "Backlight", "Side light"}
         def name(f):
@@ -214,14 +227,14 @@ class Rating:
 
         def value(f, v):
             return max(3, int(round(v * self.sky))) if f == "Beautiful sky" else v
-        what = ("People", "Scenery")
+        what = ("Clear subject", "Scenery")
         if self.taken_hour is None and "Sunset" in found:
             found.discard("Golden hour light")     # one golden hour line, not two
         extra = [(value(f, v), name(f)) for f, v in EXTRA_FINDS.items() if f in found and f not in what]
         subject = [(value(f, v), name(f)) for f, v in EXTRA_FINDS.items() if f in found and f in what]
         out = capped([p for p in comp if p[0] > 0], COMPOSITION_CAP) + capped(extra, EXTRA_CAP) + \
-            capped(subject, 8)                     # people or scenery: what the photo is of
-        return sorted(out, key=lambda t: -t[0])
+            capped(subject, 8)                     # a clear subject or scenery: what the photo is of
+        return sorted(capped(out, self.MAX_BONUS), key=lambda t: -t[0])   # up to 40 in all
 
     @property
     def minus(self) -> list:
@@ -261,7 +274,13 @@ def rate(im: Image.Image, golden_hour: bool | None = None, sun_elevation: float 
          wide: bool = True, people=None) -> Rating:
     """Scores a photo. `wide` adds the wider grading: composition finds, technical checks, colour and bonuses."""
     a = _small(im)
-    comp = composition(a)
+    face = None                       # a face, when there is one, is the subject
+    fs = getattr(people, "faces", None) if people is not None else None
+    if fs and getattr(people, "width", 0) and getattr(people, "height", 0):
+        f = max(fs, key=lambda f: f.box[2] * f.box[3])
+        fx, fy, fw, fh = f.box
+        face = ((fx + fw / 2) / people.width, (fy + fh / 2) / people.height)
+    comp = composition(a, face)
     r = Rating(sharpness=sharpness(a), exposure=exposure(a), level=level(a),
                composition=comp["score"], on_thirds=comp["on_thirds"],
                on_golden_ratio=comp["on_golden_ratio"], tilt=horizon_tilt(a), golden_hour=golden_hour)

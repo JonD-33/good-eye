@@ -39,6 +39,10 @@ class Store:
     pending: list = field(default_factory=list)   # polished copies not saved yet; cleared when kept or deleted
     photos_seen: int = 0          # photos graded on this install, for the one-time "You've got a Good Eye" boost
     good_eye_given: bool = False  # that boost happens once per install
+    milestones: list = field(default_factory=list)   # milestones earned (see milestones.py)
+    seen_tiers: list = field(default_factory=list)   # gems you've ever got, each revealed once the first time
+    seen_parts: list = field(default_factory=list)   # bonus parts ever earned, for a first golden spiral and so on
+    sport_bursts: int = 0                            # Sport mode bursts taken
 
 
 def data_dir() -> Path:
@@ -53,7 +57,18 @@ def load(path: Path | None = None) -> Store:
     raw = json.loads(path.read_text(encoding="utf-8"))
     s = Store(cards=raw.get("cards", []), unlocked=raw.get("unlocked", []),
               seen_secret=raw.get("seen_secret", False), pending=raw.get("pending", []),
-              photos_seen=raw.get("photos_seen", 0), good_eye_given=raw.get("good_eye_given", False))
+              photos_seen=raw.get("photos_seen", 0), good_eye_given=raw.get("good_eye_given", False),
+              milestones=raw.get("milestones", []), seen_tiers=raw.get("seen_tiers", []),
+              seen_parts=raw.get("seen_parts", []), sport_bursts=raw.get("sport_bursts", 0))
+    if "seen_tiers" not in raw:              # from before reveals and milestones: what's already here counts as seen,
+        s.seen_tiers = sorted({c.get("tier") for c in s.cards if c.get("tier")}) + \
+            (["Masterpiece"] if s.seen_secret and not any(c.get("tier") == "Masterpiece" for c in s.cards) else [])
+        for c in s.cards:                     # and milestones already reached are marked without a celebration
+            for _, name in c.get("parts", []):
+                if str(name).lower() not in s.seen_parts:
+                    s.seen_parts.append(str(name).lower())
+        from . import milestones
+        milestones.check(s, celebrate=False)
     raw_set = raw.get("settings", {})
     s.settings = Settings(**{k: v for k, v in raw_set.items() if k in Settings.__annotations__})
     if raw_set.get("version", 1) < 2:      # tips used to start off; they now start on
@@ -98,7 +113,7 @@ def is_copy(path) -> bool:
 GOOD_EYE = "You've got a Good Eye"
 GOOD_EYE_BY = 20                          # only among a new user's first 20 photos
 GOOD_EYE_MIN = 80                         # the photo must already be a Ruby (80) or better by itself
-SUBJECT = ("people", "scenery")           # and show a real subject: people or scenery
+SUBJECT = ("clear subject", "scenery", "people")   # and show a real subject
 
 
 def _has_subject(card) -> bool:
