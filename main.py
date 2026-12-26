@@ -467,13 +467,10 @@ async def main(page: ft.Page):
     def show(ctrl, ring=False):
         while len(page.views) > 1:                 # moving to another screen closes an open card or photo
             page.views.pop()
-        # the card circle sits on the animation's indigo-purple glow; the page around it takes the glow's edge colour
-        if ring:
-            page.bgcolor = "#15122F"
-            body.gradient = ft.RadialGradient(center=ft.Alignment(0, -0.1), radius=0.85,
-                                              colors=["#35246E", "#211A50", "#15122F"], stops=[0.0, 0.5, 1.0])
-        elif body.gradient is not None:
-            page.bgcolor = BG; body.gradient = None
+        # every screen sits on the card circle's deep indigo-purple glow; the page around it takes the glow's edge colour
+        page.bgcolor = "#15122F"
+        body.gradient = ft.RadialGradient(center=ft.Alignment(0, -0.1), radius=0.85,
+                                          colors=["#35246E", "#211A50", "#15122F"], stops=[0.0, 0.5, 1.0])
         body.content = ctrl; page.update()
 
     async def start(e):
@@ -932,7 +929,7 @@ async def main(page: ft.Page):
         topic = next(t for t in learn.TOPICS if t["key"] == learn_state["key"])
 
         def pick(e, k):
-            learn_state.update(key=k, guide=True); show(learn_view())
+            learn_state.update(key=k, guide=True); show(learn_view(), ring=True)
 
         def flip(e):
             learn_state["guide"] = not learn_state["guide"]
@@ -973,7 +970,7 @@ async def main(page: ft.Page):
 
     def nav_change(e):
         i = e.control.selected_index
-        leave_then(lambda: show(TABS[i]()))
+        leave_then(lambda: show(TABS[i](), ring=i == 2))   # Learn sits on the circle's deep indigo
 
     def home_screen():
         if not getattr(home, "_has_button", False):
@@ -1016,7 +1013,7 @@ async def main(page: ft.Page):
     def go_tab(i):
         def go():
             nav_bar.selected_index = i
-            show(TABS[i]())
+            show(TABS[i](), ring=i == 2)
         leave_then(go)
 
     def go_home():
