@@ -31,6 +31,18 @@ jobs:
           for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8550 && break; sleep 2; done
           python tools/shoot.py screens || true
           tail -80 app.log; cp app.log screens/app.log
+      - name: QA run, phone size and Windows size
+        run: |
+          # every screen, button and hold menu, timed, with checks that cards and photos aren't blank
+          mkdir -p screens/qa
+          for mode in phone windows; do
+            pkill -f screen_check.py || true; sleep 3; rm -rf build/screen_data
+            GOODEYE_STILL=1 python -u tools/screen_check.py > qa-$mode.log 2>&1 &
+            for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8550 && break; sleep 2; done
+            python tools/qa.py screens/qa $mode || true
+            cp qa-$mode.log screens/qa/app-$mode.log
+          done
+          cat screens/qa/qa-*.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Keep the screenshots on the screens branch
         run: |
           cd screens

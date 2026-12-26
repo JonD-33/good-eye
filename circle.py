@@ -27,7 +27,17 @@ def guided(c):
 
 
 def preview_of(path):
-    """A small copy of a polished photo for its card (the full photo opens when you tap it)."""
+    """A small copy of a polished photo for its card (the full photo opens when you tap it), as JPEG bytes:
+    bytes show the same on a phone, on Windows and in a browser, where a file path doesn't always."""
+    p = _preview_file(path)
+    try:
+        with open(p, "rb") as fh:
+            return fh.read()
+    except Exception:
+        return p
+
+
+def _preview_file(path):
     path = str(path)
     folder = os.path.join(tempfile.gettempdir(), "goodeye_previews"); os.makedirs(folder, exist_ok=True)
     out = os.path.join(folder, f"{abs(hash((path, os.path.getmtime(path) if os.path.exists(path) else 0)))}.jpg")

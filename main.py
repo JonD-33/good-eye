@@ -759,7 +759,7 @@ async def main(page: ft.Page):
         done = [c for c in state["cards"] if c.skipped is None and not c.deleted]
         state["onscreen"] = done
         grid = ft.GridView(runs_count=3, spacing=6, run_spacing=6, expand=True, controls=[
-            ft.Container(ft.Image(src=str(c.output), fit=ft.BoxFit.COVER),
+            ft.Container(ft.Image(src=preview_of(c.output), fit=ft.BoxFit.COVER),
                          border=ft.Border.all(3, "#3CD282") if c.kept else None,
                          on_click=lambda e, p=c.output: open_photo(p),
                          on_long_press=lambda e, c=c: card_menu(c, after=lambda w: show(plain_view())))

@@ -15,21 +15,8 @@ import flet as ft
 import circle
 import main
 
-_orig = circle.preview_of
-
-
-def preview_bytes(path):
-    """A browser can't read files from disk, so the check hands the card photos over as bytes."""
-    p = _orig(path)
-    try:
-        return Path(p).read_bytes()
-    except Exception:
-        return p
-
-
-circle.preview_of = preview_bytes
-main.preview_of = preview_bytes
-main.photo_src = lambda path: Path(path).read_bytes()   # the full-screen photo, handed over as bytes too
+# The cards, previews and full-screen photo are handed to the screen as bytes by the app itself, so the
+# check runs exactly the code the phone and Windows apps run.
 
 import logging
 logging.basicConfig(level=logging.WARNING)
