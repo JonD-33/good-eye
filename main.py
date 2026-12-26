@@ -835,12 +835,13 @@ async def main(page: ft.Page):
                            overflow=ft.TextOverflow.VISIBLE)
             look = dict(bgcolor=PANEL)
             if t == "Diamond":                   # pearly letters and a faint glow, like the Diamond cards
-                name = ft.Text(t, size=10, weight=ft.FontWeight.BOLD, no_wrap=True, overflow=ft.TextOverflow.VISIBLE,
-                               style=ft.TextStyle(shadow=ft.BoxShadow(blur_radius=6, color=ELITE_GLOW["Diamond"][0]),
-                                                  foreground=ft.Paint(gradient=ft.PaintLinearGradient(
-                                                      (0, 0), (60, 10), PEARL))))
-                look = dict(bgcolor="#1C2236", border=ft.Border.all(1.2, "#9FD8F0FF"),
-                            shadow=ft.BoxShadow(blur_radius=12, spread_radius=0.5, color="#5ABEEAFF"))
+                # (plain coloured letters with a glow: the shimmer paint broke this tile on a phone, Dec 26)
+                name = ft.Text(t, size=10, weight=ft.FontWeight.BOLD, color="#E6F4FF", no_wrap=True,
+                               overflow=ft.TextOverflow.VISIBLE,
+                               style=ft.TextStyle(shadow=[ft.BoxShadow(blur_radius=6, color="#B3BEEAFF"),
+                                                          ft.BoxShadow(blur_radius=3, color="#80FFC4E4")]))
+                look = dict(bgcolor="#1C2236", border=ft.Border.all(1.2, "#9FD8F0"),
+                            shadow=[ft.BoxShadow(blur_radius=12, spread_radius=0.5, color="#5ABEEAFF")])
             elif t == rarity.SECRET and not hidden:   # Masterpiece, once unlocked: its own strong violet-blue glow
                 name = ft.Text(t, size=9, weight=ft.FontWeight.BOLD, color="white", no_wrap=True,
                                overflow=ft.TextOverflow.VISIBLE,
@@ -889,6 +890,27 @@ async def main(page: ft.Page):
         if not store.settings.rarities:
             return ft.Column([ft.Text("My collection", size=24, weight=ft.FontWeight.BOLD, color=TXT),
                               ft.Text("Rarities and collecting are off in Settings.", color=SUB)])
+        if not store.cards:                      # nothing saved yet: a fan of card backs waiting to be filled
+            def back(angle, dx, op):
+                return ft.Container(ft.Image(src="card_back.png", fit=ft.BoxFit.FILL), width=96, height=144,
+                                    left=dx, top=10, rotate=ft.Rotate(angle, alignment=ft.Alignment(0, 1)),
+                                    opacity=op, border=ft.Border.all(3, "#C8CCD6"),
+                                    shadow=[ft.BoxShadow(blur_radius=18, color="#556C5CFF")])
+            fan = ft.Container(ft.Stack([back(-0.26, 34, 0.55), back(0.26, 130, 0.55), back(0, 82, 1)],
+                                        width=260, height=170), alignment=ft.Alignment(0, 0))
+            empty = ft.Container(ft.Column([
+                fan,
+                ft.Text("Your collection is waiting", size=20, weight=ft.FontWeight.BOLD, color=TXT,
+                        text_align=ft.TextAlign.CENTER),
+                ft.Text("Save a card from the circle and it lands here, counted by its gem from Quartz to "
+                        "Masterpiece.", size=14, color=SUB, text_align=ft.TextAlign.CENTER),
+                ft.Container(height=6),
+                big_button("Take a look", lambda e: go_tab(0))],
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=8),
+                padding=ft.Padding.symmetric(horizontal=12, vertical=10))
+            return ft.Column([ft.Text("My collection", size=24, weight=ft.FontWeight.BOLD, color=TXT),
+                              ft.Row(tiles, spacing=6), *unlock, empty],
+                             expand=True, spacing=12, scroll=ft.ScrollMode.AUTO)
         return ft.Column([ft.Text("My collection", size=24, weight=ft.FontWeight.BOLD, color=TXT),
                           ft.Row(tiles, spacing=6), *unlock,
                           ft.Text("Hold a card to save it to your phone or delete it.", color=SUB, size=12),
@@ -946,45 +968,101 @@ async def main(page: ft.Page):
     learn_state = {"key": learn.TOPICS[0]["key"], "guide": True}
 
     def learn_view():
-        topic = next(t for t in learn.TOPICS if t["key"] == learn_state["key"])
+        """Built once per visit and changed in place, so the row of techniques stays where you scrolled it.
+        A swipe sideways anywhere on the page moves to the next or the previous technique."""
+        keys = [t["key"] for t in learn.TOPICS]
+        chips, words = [], {}
 
-        def pick(e, k):
-            learn_state.update(key=k, guide=True); show(learn_view(), ring=True)
+        def topic():
+            return learn.TOPICS[keys.index(learn_state["key"])]
+
+        def draw_chips():
+            for t, (box, label) in zip(learn.TOPICS, chips):
+                on = t["key"] == learn_state["key"]
+                box.gradient = GRAD if on else None
+                box.border = None if on else ft.Border.all(1.5, "#6E62C8")
+                label.color = "white" if on else TXT
+                label.weight = ft.FontWeight.BOLD if on else ft.FontWeight.NORMAL
+
+        def draw():
+            t = topic()
+            pic.src = f"learn/{t['key']}{'-guide' if learn_state['guide'] else ''}.jpg"
+            note.value = ("Example picture made by Good Eye. Tap it to " +
+                          ("hide the guide." if learn_state["guide"] else "show the guide.") +
+                          " Swipe sideways for the next one.")
+            title.value, also.value = t["title"], t["also"]
+            body_text.controls = [ft.Text(p, size=15, color=TXT) for p in t["text"]]
+            points.value = f"Good Eye gives up to +{t['points']} bonus points for it"
+            tip.value = "Try it: " + t["tip"]
+            draw_chips()
+
+        def go_to(k, scroll=True):
+            learn_state.update(key=k, guide=True)
+            draw()
+            try:
+                page.update()
+            except Exception:
+                pass
+            if scroll:                              # bring the chosen technique into view in the row
+                try:
+                    page.run_task(row.scroll_to, scroll_key=f"learn-{k}", duration=250)
+                except Exception:
+                    pass
+
+        def step(d):
+            i = (keys.index(learn_state["key"]) + d) % len(keys)
+            go_to(keys[i])
 
         def flip(e):
             learn_state["guide"] = not learn_state["guide"]
-            pic.src = f"learn/{topic['key']}{'-guide' if learn_state['guide'] else ''}.jpg"
-            note.value = ("Example picture made by Good Eye. Tap it to " +
-                          ("hide the guide." if learn_state["guide"] else "show the guide."))
-            page.update()
+            draw(); page.update()
 
-        chips = []
+        drag = {"dx": 0.0}
+
+        def drag_start(e):
+            drag["dx"] = 0.0
+
+        def drag_move(e):
+            d = getattr(e, "primary_delta", None)
+            if d is None:
+                ld = getattr(e, "local_delta", None)
+                d = getattr(ld, "x", 0) if ld is not None else 0
+            drag["dx"] += d or 0
+
+        def drag_end(e):
+            v = getattr(e, "primary_velocity", None) or getattr(e, "velocity_x", None) or 0
+            dx = drag["dx"]; drag["dx"] = 0.0
+            if abs(v) > 300 or abs(dx) > 60:        # left goes to the next technique, right to the one before
+                step(1 if (v or -dx) < 0 else -1)
+
         for t in learn.TOPICS:
-            on = t["key"] == topic["key"]
-            chips.append(ft.Container(
-                ft.Text(t["tab"], color="white" if on else TXT, size=14,
-                        weight=ft.FontWeight.BOLD if on else ft.FontWeight.NORMAL),
-                gradient=GRAD if on else None, border=None if on else ft.Border.all(1.5, "#6E62C8"),
-                border_radius=18, padding=ft.Padding.symmetric(horizontal=14, vertical=8),
-                on_click=lambda e, k=t["key"]: pick(e, k)))
-        pic = ft.Image(src=f"learn/{topic['key']}-guide.jpg", fit=ft.BoxFit.CONTAIN)
-        note = ft.Text("Example picture made by Good Eye. Tap it to hide the guide.", color=SUB, size=11)
-        return ft.Column(scroll=ft.ScrollMode.AUTO, spacing=10, expand=True, controls=[
+            label = ft.Text(t["tab"], size=14)
+            box = ft.Container(label, key=ft.ScrollKey(f"learn-{t['key']}"), border_radius=18,
+                               padding=ft.Padding.symmetric(horizontal=14, vertical=8),
+                               on_click=lambda e, k=t["key"]: go_to(k, scroll=False))
+            chips.append((box, label))
+        row = ft.Row([b for b, _ in chips], spacing=8, scroll=ft.ScrollMode.AUTO)
+        pic = ft.Image(src="", fit=ft.BoxFit.CONTAIN, gapless_playback=True)
+        note = ft.Text("", color=SUB, size=11)
+        title = ft.Text("", size=22, weight=ft.FontWeight.BOLD, color=TXT)
+        also = ft.Text("", size=13, color="#A0CDFF")
+        body_text = ft.Column(spacing=10)
+        points = ft.Text("", size=15, weight=ft.FontWeight.BOLD, color="#78E68C")
+        tip = ft.Text("", color=TXT, size=14, expand=True)
+        draw()
+        page_col = ft.Column(scroll=ft.ScrollMode.AUTO, spacing=10, expand=True, controls=[
             ft.Text("Learn", size=26, weight=ft.FontWeight.BOLD, color=TXT),
             ft.Text("How great photos are framed", color=SUB, size=14),
-            ft.Row(chips, spacing=8, scroll=ft.ScrollMode.AUTO),
+            row,
             ft.Container(pic, on_click=flip, border=ft.Border.all(2, "#C8C8D7")),
-            note,
-            ft.Text(topic["title"], size=22, weight=ft.FontWeight.BOLD, color=TXT),
-            ft.Text(topic["also"], size=13, color="#A0CDFF"),
-            *[ft.Text(p, size=15, color=TXT) for p in topic["text"]],
-            ft.Text(f"Good Eye gives up to +{topic['points']} bonus points for it", size=15,
-                    weight=ft.FontWeight.BOLD, color="#78E68C"),
-            ft.Container(ft.Row([ft.Icon(ft.Icons.LIGHTBULB, color="#FFCD46", size=26),
-                                 ft.Text("Try it: " + topic["tip"], color=TXT, size=14, expand=True)],
+            note, title, also, body_text, points,
+            ft.Container(ft.Row([ft.Icon(ft.Icons.LIGHTBULB, color="#FFCD46", size=26), tip],
                                 spacing=10, vertical_alignment=ft.CrossAxisAlignment.START),
                          bgcolor="#1C183C", border=ft.Border.all(1.5, "#8C6EFF"), border_radius=14, padding=14),
             ft.Container(height=8)])
+        page_col.go_to = go_to; page_col.step = step     # for the tests
+        return ft.GestureDetector(content=page_col, on_horizontal_drag_start=drag_start,
+                                  on_horizontal_drag_update=drag_move, on_horizontal_drag_end=drag_end)
 
     TABS = [lambda: home_screen(), lambda: collection_view(), lambda: learn_view(), lambda: settings_view()]
 
@@ -1102,44 +1180,124 @@ async def main(page: ft.Page):
             except Exception:
                 pass
 
-        # Photos are taken one after another: a quick second tap waits for the first photo instead of failing,
-        # and every photo gets its own file name, so none is written over (FJ, Dec 26: 5 taken, 2 shown)
-        busy = asyncio.Lock()
-        waiting = {"n": 0}
+        # One photo at a time, with no backlog: a tap while a photo is still being taken is ignored (the shutter
+        # dims while it's busy), so the camera never goes on taking photos after you stop tapping (FJ, Dec 26).
+        # Each photo is saved in the background, so the shutter is ready again as soon as the camera is; every
+        # photo gets its own file name, and Done waits for the last one to be saved.
+        busy = {"shot": False, "sport": False}
+        saving = []
+
+        def save_shot(data):
+            folder = collection.data_dir() / "camera"
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"goodeye_{time.strftime('%Y%m%d_%H%M%S')}_{time.time_ns() % 10**9}_{len(shots)}.jpg"
+            path.write_bytes(data)
+            return str(path)
+
+        async def keep(data):
+            try:
+                shots.append(await asyncio.to_thread(save_shot, data))
+            except Exception:
+                return
+            taken.value = f"{len(shots)} taken"
+            page.update()
+
+        async def take_one(feedback=True):
+            """Takes one photo now. Returns True when the camera gave a photo."""
+            if feedback:
+                page.run_task(blink)
+                if click and store.settings.shutter_sound:
+                    page.run_task(snap_sound)
+            data = None
+            for attempt in range(2):
+                try:
+                    data = await cam.take_picture()
+                    break
+                except Exception:
+                    await asyncio.sleep(0.15)
+            if not data:
+                return False
+            t = asyncio.ensure_future(keep(data)); saving.append(t)
+            return True
+
+        def ready(on):
+            shutter.opacity = 1 if on else 0.55
+            page.update()
+
+        count_down = ft.Text("", size=96, weight=ft.FontWeight.BOLD, color="white", visible=False,
+                             style=ft.TextStyle(shadow=[ft.BoxShadow(blur_radius=18, color="#B0000000")]))
+        timer_run = {"on": False}
 
         async def shoot(e):
-            page.run_task(blink)
-            if click and store.settings.shutter_sound:
-                page.run_task(snap_sound)
-            waiting["n"] += 1
-            async with busy:
-                data = None
-                for attempt in range(3):
-                    try:
-                        data = await cam.take_picture()
+            if timer_run["on"]:                          # a tap during the countdown stops it
+                timer_run["on"] = False
+                return
+            if busy["shot"] or busy["sport"]:
+                return                                   # still taking the last photo: this tap doesn't queue up
+            secs = store.settings.camera_timer
+            if secs:
+                timer_run["on"] = True
+                for n in range(secs, 0, -1):
+                    count_down.value = str(n); count_down.visible = True; page.update()
+                    await asyncio.sleep(1)
+                    if not timer_run["on"]:
                         break
-                    except Exception:
-                        await asyncio.sleep(0.3)
-                waiting["n"] -= 1
-                if not data:
-                    note.value = "That photo didn't save. Try again."; note.visible = True
-                    page.update()
+                count_down.visible = False; page.update()
+                if not timer_run["on"]:
                     return
-                folder = collection.data_dir() / "camera"
-                folder.mkdir(parents=True, exist_ok=True)
-                path = folder / f"goodeye_{time.strftime('%Y%m%d_%H%M%S')}_{time.time_ns() % 10**9}_{len(shots)}.jpg"
-                path.write_bytes(data)
-                shots.append(str(path))
-                taken.value = f"{len(shots)} taken"
-                note.visible = False
-                page.update()
+                timer_run["on"] = False
+            busy["shot"] = True; ready(False)
+            try:
+                ok = await take_one()
+            finally:
+                busy["shot"] = False; ready(True)
+            note.visible = not ok
+            if not ok:
+                note.value = "That photo didn't save. Try again."
+            page.update()
+
+        async def sport(e):
+            """Sport mode: 10 photos in a fast burst. The flash is off for them, since it can't keep up."""
+            if busy["shot"] or busy["sport"]:
+                return
+            busy["sport"] = True; ready(False)
+            was = flash_state["i"]
+            if was:
+                try:
+                    await cam.set_flash_mode(fc.FlashMode.OFF)
+                except Exception:
+                    pass
+                note.value = "Sport mode takes 10 in a row. The flash is off for these, since it can't keep up."
+            else:
+                note.value = "Sport mode: 10 in a row."
+            note.visible = True
+            got = 0
+            try:
+                for k in range(10):
+                    sport_btn.content.controls[1].value = f"{k + 1} of 10"; page.update()
+                    if await take_one(feedback=k == 0 or k % 3 == 0):
+                        got += 1
+            finally:
+                if was:
+                    try:
+                        await cam.set_flash_mode(flash_modes[was][0])
+                    except Exception:
+                        pass
+                sport_btn.content.controls[1].value = "Sport"
+                busy["sport"] = False; ready(True)
+            note.value = f"Sport mode took {got} photos." if got == 10 else f"Sport mode took {got} of 10 photos."
+            page.update()
+            await asyncio.sleep(2.5)
+            note.visible = False
+            page.update()
 
         async def done(e):
-            for _ in range(100):                       # let photos still being taken finish first
-                if not waiting["n"] and not busy.locked():
+            for _ in range(100):                       # let photos still being taken or saved finish first
+                if not busy["shot"] and not busy["sport"] and all(t.done() for t in saving):
                     break
                 await asyncio.sleep(0.1)
             page.views.pop()
+            page.on_keyboard_event = before_keys
             if click in page.services:
                 page.services.remove(click)
             if shots:
@@ -1161,6 +1319,11 @@ async def main(page: ft.Page):
                 await cam.initialize(other[0], fc.ResolutionPreset.VERY_HIGH, enable_audio=False)
                 lenses["now"] = other[0]
                 flash_state["i"] = 0; flash_btn.icon = ft.Icons.FLASH_OFF; flash_btn.icon_color = "white"
+                try:
+                    zoom["min"], zoom["max"] = await cam.get_min_zoom_level(), await cam.get_max_zoom_level()
+                    zoom["now"] = zoom["min"]
+                except Exception:
+                    pass
             except Exception:
                 pass
             page.update()
@@ -1192,10 +1355,119 @@ async def main(page: ft.Page):
 
         flash_btn = ft.IconButton(ft.Icons.FLASH_OFF, icon_color="white", icon_size=28, tooltip="Flash off",
                                   on_click=flash_tap)
+        timer_icons = {0: ft.Icons.TIMER_OFF, 3: ft.Icons.TIMER_3, 10: ft.Icons.TIMER_10}
+
+        def timer_tap(e):
+            """Self-timer: off, 3 seconds or 10 seconds; Good Eye remembers it."""
+            order = [0, 3, 10]
+            st_ = store.settings
+            st_.camera_timer = order[(order.index(st_.camera_timer if st_.camera_timer in order else 0) + 1) % 3]
+            collection.save(store)
+            timer_btn.icon = timer_icons[st_.camera_timer]
+            timer_btn.icon_color = "#FFC440" if st_.camera_timer else "white"
+            timer_btn.tooltip = f"Timer {st_.camera_timer} seconds" if st_.camera_timer else "Timer off"
+            page.update()
+
+        timer_btn = ft.IconButton(timer_icons.get(store.settings.camera_timer, ft.Icons.TIMER_OFF),
+                                  icon_color="#FFC440" if store.settings.camera_timer else "white", icon_size=26,
+                                  tooltip="Timer off", on_click=timer_tap)
+
+        def line(vertical):
+            return ft.Container(bgcolor="#8CFFFFFF", width=1.2 if vertical else None, height=None if vertical else 1.2)
+        grid = ft.Container(ft.Stack([
+            ft.Column([ft.Container(expand=1), line(False), ft.Container(expand=1), line(False),
+                       ft.Container(expand=1)], spacing=0, left=0, right=0, top=0, bottom=0),
+            ft.Row([ft.Container(expand=1), line(True), ft.Container(expand=1), line(True),
+                    ft.Container(expand=1)], spacing=0, left=0, right=0, top=0, bottom=0)]),
+            left=0, right=0, top=0, bottom=0, ignore_interactions=True, visible=store.settings.camera_grid)
+
+        def grid_tap(e):
+            """The thirds grid over the picture, which lines up with Good Eye's rule of thirds; remembered."""
+            store.settings.camera_grid = not store.settings.camera_grid
+            collection.save(store)
+            grid.visible = store.settings.camera_grid
+            grid_btn.icon = ft.Icons.GRID_ON if grid.visible else ft.Icons.GRID_OFF
+            grid_btn.icon_color = "#FFC440" if grid.visible else "white"
+            page.update()
+
+        grid_btn = ft.IconButton(ft.Icons.GRID_ON if store.settings.camera_grid else ft.Icons.GRID_OFF,
+                                 icon_color="#FFC440" if store.settings.camera_grid else "white", icon_size=26,
+                                 tooltip="Grid lines", on_click=grid_tap)
+
+        # tap the picture to focus and set the brightness there; pinch with two fingers to zoom
+        frame = {"w": 0.0, "h": 0.0}
+        zoom = {"min": 1.0, "max": 1.0, "now": 1.0, "base": 1.0, "busy": False}
+        ring = ft.Container(width=72, height=72, border_radius=36, border=ft.Border.all(2, "#FFC440"),
+                            opacity=0, left=0, top=0, ignore_interactions=True,
+                            animate_opacity=ft.Animation(600, ft.AnimationCurve.EASE_OUT))
+
+        def sized(e):
+            frame["w"], frame["h"] = float(e.width or 0), float(e.height or 0)
+
+        async def focus_at(e):
+            p_ = getattr(e, "local_position", None)
+            if p_ is None or not frame["w"] or not frame["h"]:
+                return
+            x, y = max(0.0, min(1.0, p_.x / frame["w"])), max(0.0, min(1.0, p_.y / frame["h"]))
+            ring.left, ring.top, ring.opacity = p_.x - 36, p_.y - 36, 1
+            page.update()
+            try:
+                await cam.set_focus_point(ft.Offset(x, y))
+                await cam.set_exposure_point(ft.Offset(x, y))
+            except Exception:
+                pass                                     # some cameras can't focus on a point
+            await asyncio.sleep(0.9)
+            ring.opacity = 0
+            page.update()
+
+        def pinch_start(e):
+            zoom["base"] = zoom["now"]
+
+        async def pinch(e):
+            if getattr(e, "pointer_count", 1) < 2 or zoom["busy"]:
+                return
+            z = max(zoom["min"], min(zoom["max"], zoom["base"] * float(getattr(e, "scale", 1) or 1)))
+            if abs(z - zoom["now"]) < 0.03:
+                return
+            zoom["busy"] = True
+            try:
+                await cam.set_zoom_level(z); zoom["now"] = z
+            except Exception:
+                pass
+            finally:
+                zoom["busy"] = False
+
+        sport_btn = ft.Container(ft.Row([ft.Icon(ft.Icons.DIRECTIONS_RUN, color="white", size=20),
+                                         ft.Text("Sport", color="white", size=13, weight=ft.FontWeight.W_600)],
+                                        spacing=4, tight=True),
+                                 bgcolor="#66000000", border=ft.Border.all(1.5, "#7C5CFF"), border_radius=18,
+                                 padding=ft.Padding.symmetric(horizontal=12, vertical=7), tooltip="Sport mode: 10 photos in a row",
+                                 on_click=sport)
+        # either volume button takes a photo while the camera is open
+        before_keys = getattr(page, "on_keyboard_event", None)
+
+        async def keys(e):
+            k = str(getattr(e, "key", "") or "")
+            if "Volume" in k and page.views and page.views[-1].route == "/camera":
+                await shoot(None)
+            elif before_keys and not (page.views and page.views[-1].route == "/camera"):
+                r = before_keys(e)
+                if asyncio.iscoroutine(r):
+                    await r
+        page.on_keyboard_event = keys
+
         page.views.append(ft.View(route="/camera", bgcolor="black", padding=0, controls=[
-            ft.Stack([cam, ft.Container(note, alignment=ft.Alignment(0, 0), padding=30), flash,
-                      # the flash on the top left, over the picture
-                      ft.Container(ft.Row([flash_btn]), left=8, top=36)],
+            ft.Stack([ft.GestureDetector(content=cam, on_tap_down=focus_at, on_scale_start=pinch_start,
+                                         on_scale_update=pinch, on_size_change=sized,
+                                         left=0, right=0, top=0, bottom=0),
+                      grid, ring,
+                      ft.Container(note, alignment=ft.Alignment(0, 0), padding=30, ignore_interactions=True),
+                      ft.Container(count_down, alignment=ft.Alignment(0, 0), left=0, right=0, top=0, bottom=0,
+                                   ignore_interactions=True),
+                      flash,
+                      # the flash, the timer and the grid on the top left, over the picture
+                      ft.Container(ft.Row([flash_btn, timer_btn, grid_btn], spacing=0), left=8, top=36),
+                      ft.Container(sport_btn, right=12, top=42)],          # Sport mode on the top right
                      expand=True),
             # the count on the left, the shutter in the middle; the sound, the camera switch and Done on the
             # right. Each side is the same width, so the shutter stays centred
@@ -1216,6 +1488,11 @@ async def main(page: ft.Page):
             await cam.initialize(back[0], fc.ResolutionPreset.VERY_HIGH, enable_audio=False)
             lenses["all"], lenses["now"] = cams, back[0]
             flip_btn.visible = len(cams) > 1                 # only shown when the phone has a second camera
+            try:
+                zoom["min"], zoom["max"] = await cam.get_min_zoom_level(), await cam.get_max_zoom_level()
+                zoom["now"] = zoom["min"]
+            except Exception:
+                pass
             page.update()
         except Exception:
             note.value = ("Good Eye can't open the camera. If you said no to camera access, you can allow it in "

@@ -105,13 +105,15 @@ gleam_loop(240, 533, OUT / "gleam_tall.webp")      # the open card, which is tal
 # The sparkles and the drifting specks are now moved by the app itself (circle.py), so they glide at the phone's
 # full frame rate; here is only the speck: three equal dots in a short diagonal line, rising to the right.
 def specks(path, px=90):
-    """Drawn at three times the size it shows at (30 points), so the dots stay round and sharp."""
+    """Three small squares in a diagonal line, each touching the next at its top right corner, rising to the right
+    (FJ, Dec 26: squares, not dots). Drawn at three times the size it shows at (30 points), so the edges stay sharp."""
     im = Image.new("RGBA", (px, px), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    r, gap = px * 0.075, px * 0.24
+    s = round(px * 0.2)
+    x0, y0 = (px - 3 * s) // 2, (px + 3 * s) // 2 - s       # the bottom left square
     for j in range(3):
-        x, y = px / 2 + (j - 1) * gap, px / 2 - (j - 1) * gap
-        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, 235))
-    g = im.filter(ImageFilter.GaussianBlur(px / 60)); g.alpha_composite(im)
+        x, y = x0 + j * s, y0 - j * s
+        d.rectangle([x, y, x + s - 1, y + s - 1], fill=(255, 255, 255, 235))
+    g = im.filter(ImageFilter.GaussianBlur(px / 70)); g.alpha_composite(im)
     g.save(path, optimize=True)
 
 

@@ -147,9 +147,10 @@ def tier_name(tier, color, size):
                                                           style=ft.PaintingStyle.STROKE,
                                                           stroke_join=ft.StrokeJoin.ROUND)))
     if tier == "Diamond":
-        fill = ft.Text(tier.upper(), size=size, weight=ft.FontWeight.BOLD, no_wrap=True,
-                       style=ft.TextStyle(shadow=glow, foreground=ft.Paint(gradient=ft.PaintLinearGradient(
-                           (0, 0), (size * 5, size), PEARL))))
+        # pearly white letters with a soft pink and blue glow (a shimmer paint on text broke on a phone, Dec 26)
+        fill = ft.Text(tier.upper(), size=size, weight=ft.FontWeight.BOLD, no_wrap=True, color="#F2F7FF",
+                       style=ft.TextStyle(shadow=[glow, ft.BoxShadow(blur_radius=size * 0.3, color="#80FFC4E4"),
+                                                  ft.BoxShadow(blur_radius=size * 0.5, color="#80BEEAFF")]))
     else:
         fill = ft.Text(tier.upper(), size=size, weight=ft.FontWeight.BOLD, no_wrap=True, color="white",
                        style=ft.TextStyle(shadow=[ft.BoxShadow(blur_radius=size * 0.7, color=c) for c in ELITE_GLOW[tier]]))
@@ -391,6 +392,8 @@ TURN = 300              # ms for one turn: quick, so a swipe answers at once
 SPARKS, SPARKS_AT_ONCE = 6, 3        # sparkles: a few at a time, each in a new spot (FJ, Dec 26)
 SPECKS, SPECK_PX = 14, 30            # the drifting three-dot specks, a little bigger than before
 SPECK_MS, SPECK_DRIFT = 9000, 70     # each glide: 9 s, about 70 points up and to the right, slow and soft
+FRONT = 1.1                          # the front card grows a little more as it comes to the front, so it's about
+                                     # half again as big as the side cards (FJ, Dec 26)
 
 
 def ring_image(c, st, width=540):
@@ -485,7 +488,9 @@ class CardCircle:
         self.fill(self.pos, self.fc, every=True)
         # the light that runs round the front card's silver edge
         fl, ft_ = self.cx - self.cw / 2, self.cy - self.ch / 2
-        self.gleam = overlay("ring/gleam.webp", width=self.cw, height=self.ch, left=fl, top=ft_, opacity=0,
+        fw, fh = self.cw * FRONT, self.ch * FRONT
+        self.gleam = overlay("ring/gleam.webp", width=fw, height=fh, left=self.cx - fw / 2, top=self.cy - fh / 2,
+                             opacity=0,
                              animate_opacity=ft.Animation(200, ft.AnimationCurve.EASE_OUT))
         # sparkles: a few at a time, each fading in slowly as a bling and out again, somewhere new on the front
         # or side cards every time. Flet animates their fades, so they run at the phone's full frame rate.
@@ -499,11 +504,7 @@ class CardCircle:
                                        animate_scale=ft.Animation(1300, ft.AnimationCurve.EASE_IN_OUT)))
         # the drifting specks: three dots in a short diagonal line, floating slowly up and to the right behind
         # the cards, fading in and out. Each glides for several seconds in one smooth move.
-        self.specks = []
-        for k in range(SPECKS):
-            self.specks.append(overlay("ring/specks.png", width=SPECK_PX, height=SPECK_PX, left=0, top=0,
-                                       opacity=0, animate_opacity=ft.Animation(2500, ft.AnimationCurve.EASE_IN_OUT),
-                                       animate_position=ft.Animation(SPECK_MS, ft.AnimationCurve.LINEAR)))
+        self.specks = [self.make_speck() for _ in range(SPECKS)]
         self.dust = ft.Container(width=0, height=0, opacity=0)  # older name, kept so nothing that sets it breaks
         # while turning: a glowing track round the ring, and glitter streaming along it
         self.ty, self.tr = self.cy + self.cw * 0.44, self.cw * 0.47
@@ -591,8 +592,8 @@ class CardCircle:
         k = self.spread                                    # 0: piled in the middle, 1: the full ring
         x = self.cx + math.sin(a) * self.R * (1.0 if z > 0 else 1.0 + 0.12 * (-z)) * k   # back of the ring is narrower
         y = self.cy - (1 - z) * self.lift * k              # tilted ring: back higher, front lower
-        # nearer cards bigger: the front one full size, about a third bigger than the side cards (FJ, Dec 26)
-        sc = (0.38 + 0.62 * ((z + 1) / 2) ** 2.5) * (0.3 + 0.7 * k)
+        # nearer cards bigger: the front one about 1.5 times the side cards (FJ, Dec 26)
+        sc = (0.38 + 0.62 * ((z + 1) / 2) ** 2.7) * (1 + (FRONT - 1) * max(0.0, z) ** 8) * (0.3 + 0.7 * k)
         squash = 1 - (1 - (0.5 + 0.5 * abs(z))) * k        # cards turned side-on look narrower
         w, h = self.cw * sc * squash, self.ch * sc
         box.width, box.height = w, h
@@ -850,6 +851,11 @@ class CardCircle:
         x = l + self.rnd.uniform(0.04, 0.96) * w; y = t + self.rnd.uniform(0.03, 0.97) * h
         sp.left, sp.top = x - size / 2, y - size / 2
 
+    def make_speck(self):
+        return overlay("ring/specks.png", width=SPECK_PX, height=SPECK_PX, left=0, top=0, opacity=0,
+                       animate_opacity=ft.Animation(2500, ft.AnimationCurve.EASE_IN_OUT),
+                       animate_position=ft.Animation(SPECK_MS, ft.AnimationCurve.LINEAR))
+
     def new_speck(self, sp, first=False):
         """Sends one speck on its next slow glide: from a fresh spot, up and to the right."""
         x = self.rnd.uniform(-0.1, 1.0) * self.W; y = self.rnd.uniform(0.05, 1.05) * self.H
@@ -902,16 +908,25 @@ class CardCircle:
                     sp.opacity = 0; sp._out = True; changed = True
                 elif sp._out and now >= sp._end:
                     jump.append(sp)
-            if jump:                                 # move the faded ones to a new spot at once, then glide again
+            if jump:
+                # a faded speck is swapped for a fresh one placed straight at its new spot, so it never slides
+                # across the screen to get there; then it glides only up and to the right
+                fresh = []
                 for sp in jump:
-                    sp.animate_position = None
-                    self.new_speck(sp, first=True)
+                    nw = self.make_speck()
+                    self.new_speck(nw, first=True)
+                    j = self.specks.index(sp); self.specks[j] = nw
+                    try:
+                        self.stack.controls[self.stack.controls.index(sp)] = nw
+                    except ValueError:
+                        pass
+                    fresh.append(nw)
                 try:
                     self.page.update()
                 except Exception:
                     self.alive = False; break
-                for sp in jump:
-                    sp.animate_position = ft.Animation(SPECK_MS, ft.AnimationCurve.LINEAR)
+                await asyncio.sleep(0.05)
+                for sp in fresh:
                     sp.left, sp.top = sp._to
                     sp.opacity = self.rnd.uniform(0.55, 0.9)
                     sp._end = now + glide; sp._out = False

@@ -26,6 +26,8 @@ class Settings:
     home_lon: float | None = None
     card_back: str = "Indigo"         # the inside of the cards; see goodeye/cardbacks.py
     shutter_sound: bool = True        # the camera clicks on each shot; one switch in Settings turns it off
+    camera_timer: int = 0             # the camera's self-timer: 0 (off), 3 or 10 seconds, remembered
+    camera_grid: bool = False         # the thirds grid over the camera picture, remembered
 
 
 @dataclass
@@ -94,26 +96,38 @@ def is_copy(path) -> bool:
 
 
 GOOD_EYE = "You've got a Good Eye"
-GOOD_EYE_FROM, GOOD_EYE_BY = 10, 20      # it lands somewhere in a new user's first 10 to 20 photos
+GOOD_EYE_BY = 20                          # only among a new user's first 20 photos
+GOOD_EYE_MIN = 80                         # the photo must already be a Ruby (80) or better by itself
+SUBJECT = ("people", "scenery")           # and show a real subject: people or scenery
+
+
+def _has_subject(card) -> bool:
+    return any(str(name).lower() in SUBJECT for _, name in (getattr(card, "parts", None) or []))
 
 
 def good_eye_boost(store: Store, new_cards):
-    """Once per install: the best photo among a new user's first 10 to 20 is lifted to Diamond, or to
-    Masterpiece if it already scored 85 or more. The lift shows openly as its own bonus line,
-    "You've got a Good Eye", so the parts on the card still add up to the BONUS total.
+    """Once per install, a small nudge for a genuinely good photo: among a new user's first 20 photos, the best one
+    that shows a real subject and already scores 80 (Ruby) or more is lifted just over the line, to Diamond (90),
+    or to Masterpiece (97) if it already scores 92 or more. So the lift is at most 10 points, and a photo of
+    nothing never gets it (FJ, Dec 26). If none of the first 20 is good enough, there's no boost at all.
+    The lift shows openly as its own bonus line, "You've got a Good Eye", so the parts still add up.
     Returns the card that got it, or None."""
     from . import rarity
     cards = [c for c in new_cards if c.skipped is None and c.output]
     before = store.photos_seen
     store.photos_seen = before + len(cards)
-    if store.good_eye_given or not cards or before >= GOOD_EYE_BY or store.photos_seen < GOOD_EYE_FROM:
+    if store.good_eye_given or not cards or before >= GOOD_EYE_BY:
         return None
+    window = cards[:GOOD_EYE_BY - before]                       # only the photos that are within the first 20
+    good = [c for c in window if c.after >= GOOD_EYE_MIN and _has_subject(c)]
+    if not good:
+        return None                                             # maybe a later photo in the first 20
     store.good_eye_given = True
-    best = max(cards, key=lambda c: c.after)
-    target = rarity.FLOOR["Masterpiece"] if best.after >= 85 else rarity.FLOOR["Diamond"]
+    best = max(good, key=lambda c: c.after)
+    if best.after >= rarity.FLOOR["Masterpiece"] or rarity.FLOOR["Diamond"] <= best.after < 92:
+        return None                                             # already a Diamond or better: they've had the moment
+    target = rarity.FLOOR["Masterpiece"] if best.after >= 92 else rarity.FLOOR["Diamond"]
     lift = target - best.after
-    if lift <= 0:                     # already a Diamond or better: they've had the moment
-        return None
     best.parts = [(lift, GOOD_EYE)] + [tuple(x) for x in (best.parts or [])]
     best.after = target
     best.tier = rarity.tier_for(target); best.stars = rarity.STARS[best.tier]

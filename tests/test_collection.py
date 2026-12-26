@@ -34,24 +34,30 @@ def test_old_settings_turn_tips_on(tmp_path):
 
 
 def test_good_eye_boost_once(tmp_path):
-    """Once per install, the best of a new user's first 10 to 20 photos is lifted to Diamond or
-    Masterpiece, shown as its own bonus line so the parts still add up."""
+    """Once per install, a good photo with a real subject among a new user's first 20 is nudged just over the line to
+    Diamond (or Masterpiece when it's close), shown as its own bonus line. A photo of nothing never gets it."""
     from pathlib import Path
     from goodeye import collection, session
-    def cards(scores):
+    def cards(scores, subject=True):
+        parts = [(20, "rule of thirds"), (7, "scenery")] if subject else [(20, "rule of thirds")]
         return [session.Card(Path(f"p{i}.jpg"), Path(f"p{i}_goodeye.jpg"), s - 5, s, "Ruby", 4, [], None,
-                             parts=[(20, "rule of thirds"), (4, "layers of depth")]) for i, s in enumerate(scores)]
+                             parts=list(parts)) for i, s in enumerate(scores)]
     st = collection.Store()
-    assert collection.good_eye_boost(st, cards([70, 72, 60, 65, 71, 68])) is None      # 6 photos: too soon
+    assert collection.good_eye_boost(st, cards([70, 72, 60, 65, 71, 68])) is None      # none good enough yet
+    assert collection.good_eye_boost(st, cards([88], subject=False)) is None             # a wall, however it scores
+    assert not st.good_eye_given
     batch = cards([74, 81, 66, 79, 70, 60])
-    got = collection.good_eye_boost(st, batch)                                          # 12 photos: now
+    got = collection.good_eye_boost(st, batch)                                          # a Ruby with a subject
     assert got is batch[1] and got.after == 90 and got.tier == "Diamond"
     assert got.parts[0] == (9, collection.GOOD_EYE) and st.good_eye_given
     assert collection.GOOD_EYE == "You've got a Good Eye"
     assert collection.good_eye_boost(st, cards([88, 70])) is None                        # never again
     st.photos_seen = 0; st.good_eye_given = False
-    big = cards([86] + [50] * 11)
-    assert collection.good_eye_boost(st, big).after == 97 and big[0].tier == "Masterpiece"
+    big = cards([93] + [50] * 11)
+    assert collection.good_eye_boost(st, big).after == 97 and big[0].tier == "Masterpiece"   # close: +4
+    st2 = collection.Store()
+    assert collection.good_eye_boost(st2, cards([60] * 20)) is None                      # 20 plain photos
+    assert collection.good_eye_boost(st2, cards([88])) is None and not st2.good_eye_given    # too late now
     p = tmp_path / "g.json"; collection.save(st, p)
     back = collection.load(p)
     assert back.good_eye_given and back.photos_seen == 12

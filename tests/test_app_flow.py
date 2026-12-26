@@ -83,17 +83,27 @@ def test_main_flow(tmp_path, monkeypatch):
         assert len(list((tmp_path / "Polished").iterdir())) == 1 and not col_.load().pending
         for i, title in ((1, "My collection"), (2, "Learn"), (3, "Settings")):
             page.navigation_bar.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=i)))
-            assert body.content.controls[0].value == title
+            shown = body.content.content if isinstance(body.content, ft.GestureDetector) else body.content
+            assert shown.controls[0].value == title
         # Learn: every tab opens, and tapping the picture hides and shows its guide
         page.navigation_bar.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=2)))
         from goodeye import learn
+        view = body.content
+        row = view.content.controls[2]
         for n, t in enumerate(learn.TOPICS):
-            body.content.controls[2].controls[n].on_click(None)
-            col = body.content.controls
+            row.controls[n].on_click(None)
+            assert body.content is view and view.content.controls[2] is row   # the row isn't rebuilt, so it stays put
+            col = view.content.controls
             assert col[5].value == t["title"] and col[3].content.src == f"learn/{t['key']}-guide.jpg"
             assert os.path.exists(os.path.join(os.path.dirname(app.__file__), "assets", col[3].content.src))
             col[3].on_click(None); assert col[3].content.src == f"learn/{t['key']}.jpg"
             col[3].on_click(None); assert col[3].content.src.endswith("-guide.jpg")
+        # a swipe left anywhere goes to the next technique, a swipe right back again
+        row.controls[0].on_click(None)
+        view.on_horizontal_drag_end(types.SimpleNamespace(primary_velocity=-900))
+        assert view.content.controls[5].value == learn.TOPICS[1]["title"]
+        view.on_horizontal_drag_end(types.SimpleNamespace(primary_velocity=900))
+        assert view.content.controls[5].value == learn.TOPICS[0]["title"]
         # card reveal off: a plain grid instead of cards
         from goodeye import collection
         st = collection.load(); st.settings.card_reveal = False; collection.save(st)
@@ -254,14 +264,28 @@ def test_app_bar_and_camera(tmp_path, monkeypatch):
         bar = view.controls[1].content
         shutter = bar.controls[1]
         await shutter.on_click(None); await shutter.on_click(None)
+        await asyncio.sleep(0.2)                                # each photo saves in the background
         assert bar.controls[0].content.value == "2 taken"        # the count on the left
+        top = view.controls[0].controls
+        sport = [c for c in top if isinstance(getattr(c, "content", None), ft.Container)][-1].content
+        await sport.on_click(None); await asyncio.sleep(0.3)    # Sport mode: 10 more in a row
+        assert bar.controls[0].content.value == "12 taken"
+        left = [c for c in top if isinstance(getattr(c, "content", None), ft.Row)][-1].content
+        timer, grid_btn = left.controls[1], left.controls[2]
+        timer.on_click(None)                                     # the timer moves to 3 seconds and is remembered
+        assert app.collection.load().settings.camera_timer == 3
+        timer.on_click(None); timer.on_click(None)               # 10, then off
+        assert app.collection.load().settings.camera_timer == 0
+        grid_btn.on_click(None)
+        assert app.collection.load().settings.camera_grid is True
+        grid_btn.on_click(None)
         right = bar.controls[2].content                          # sound, camera switch and Done, bottom right
         sound, flip = right.controls[0], right.controls[1]
         was = app.collection.load().settings.shutter_sound
         sound.on_click(None)                                     # the shutter sound turns off, and is remembered
         assert app.collection.load().settings.shutter_sound is (not was)
         sound.on_click(None)
-        assert bar.controls[0].content.value == "2 taken"
+        assert bar.controls[0].content.value == "12 taken"
         assert flip.visible
         await flip.on_click(None); await flip.on_click(None)
         assert opened == ["back", "front", "back"]
@@ -322,7 +346,32 @@ def test_small_ring_turns_with_its_card_backs():
         z = sorted(members, key=lambda b: b.top)[:2]
         mid = [b.left + b.width / 2 for b in z]
         assert abs((mid[0] - circ.cx) + (mid[1] - circ.cx)) < 1
-        # the front card is about a third bigger than the side cards
+        # the front card is about half again as big as the side cards
         front = max(members, key=lambda b: b.height)
         side = sorted(members, key=lambda b: -b.height)[1]
-        assert 1.28 < front.height / side.height < 1.4
+        assert 1.45 < front.height / side.height < 1.55
+
+
+def test_empty_collection_looks_finished(tmp_path, monkeypatch):
+    """With no cards saved, the collection still shows every gem counter and a welcome, never a blank."""
+    import main as app
+    monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(tmp_path / "data"))
+    monkeypatch.setenv("GOODEYE_SPLASH_SECONDS", "0")
+
+    async def go():
+        page = FakePage(); await app.main(page)
+        body = page.controls[0].content
+        page.navigation_bar.on_change(types.SimpleNamespace(control=types.SimpleNamespace(selected_index=1)))
+        col = body.content.controls
+        assert col[0].value == "My collection"
+        assert len(col[1].controls) == 6                         # Quartz to Masterpiece
+        def texts(c):
+            out = [getattr(c, "value", None)]
+            for attr in ("content", "controls"):
+                v = getattr(c, attr, None)
+                for x in (v if isinstance(v, list) else [v]):
+                    if x is not None and hasattr(x, "__dict__"):
+                        out += texts(x)
+            return [t for t in out if isinstance(t, str)]
+        assert "Your collection is waiting" in texts(col[-1])
+    asyncio.run(go())

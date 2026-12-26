@@ -168,6 +168,10 @@ d.get("http://127.0.0.1:8550")
 t = wait_for("Choose photos", 180)
 record("app opens to the first screen", t is not None, None, f"{time.time() - t0:.1f} s to start")
 shot("00-home")
+if find("Collection"):                            # the collection before any card is saved: a nice empty look
+    tap("Collection", "Your collection is waiting", "the empty collection shows its counters and a welcome")
+    shot("00b-collection-empty")
+    tap("Take a look", "Choose photos", "back to the first screen")
 b = [x for x in find("Take a look") if x[1] < VH - 120 and 40 < x[3] < 200]
 if b:
     b = min(b, key=lambda r: r[2] * r[3]); t1 = time.time(); click_at(b[0] + b[2] / 2, b[1] + b[3] / 2)
