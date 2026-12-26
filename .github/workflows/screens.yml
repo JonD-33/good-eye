@@ -37,7 +37,7 @@ jobs:
           mkdir -p screens/qa
           for mode in phone; do
             pkill -f screen_check.py || true; sleep 3; rm -rf build/screen_data
-            GOODEYE_STILL=1 python -u tools/screen_check.py > qa-$mode.log 2>&1 &
+            GOODEYE_STILL=1 GOODEYE_QA_CAMERA=1 python -u tools/screen_check.py > qa-$mode.log 2>&1 &
             for i in $(seq 1 60); do curl -s -o /dev/null http://127.0.0.1:8550 && break; sleep 2; done
             python tools/qa.py screens/qa $mode || true
             cp qa-$mode.log screens/qa/app-$mode.log

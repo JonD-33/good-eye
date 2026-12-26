@@ -1093,7 +1093,8 @@ async def main(page: ft.Page):
                               on_click=lambda e: go_tab(1))
     camera_btn = ft.Container(ft.Icon(ft.Icons.PHOTO_CAMERA, color="white", size=22), width=44, height=44,
                               border_radius=22, gradient=GRAD, alignment=ft.Alignment(0, 0), tooltip="Take a photo",
-                              visible=is_phone, on_click=lambda e: page.run_task(open_camera))
+                              visible=is_phone or bool(os.environ.get("GOODEYE_QA_CAMERA")),   # the check opens it too
+                              on_click=lambda e: page.run_task(open_camera))
     wordmark = ft.Text("GOOD EYE", size=20, weight=ft.FontWeight.W_800, style=ft.TextStyle(
         letter_spacing=1, foreground=ft.Paint(gradient=ft.PaintLinearGradient((0, 0), (110, 0), ["#C8BEFF", CYAN]))))
 
@@ -1184,7 +1185,7 @@ async def main(page: ft.Page):
         # dims while it's busy), so the camera never goes on taking photos after you stop tapping (FJ, Dec 26).
         # Each photo is saved in the background, so the shutter is ready again as soon as the camera is; every
         # photo gets its own file name, and Done waits for the last one to be saved.
-        busy = {"shot": False, "sport": False}
+        busy = {"shot": False, "sport": False, "stop": False}
         saving = []
 
         def save_shot(data):
@@ -1202,19 +1203,28 @@ async def main(page: ft.Page):
             taken.value = f"{len(shots)} taken"
             page.update()
 
-        async def take_one(feedback=True):
+        async def take_one(feedback=True, screen_flash=True):
             """Takes one photo now. Returns True when the camera gave a photo."""
-            if feedback:
+            lit = screen_flash and flash_state["i"] and front_lens()
+            if lit:                                      # front camera in the dark: the screen turns bright white
+                flash.animate_opacity = None; flash.opacity = 1; page.update()
+                await asyncio.sleep(0.35)                # long enough for the camera to see the light
+            elif feedback:
                 page.run_task(blink)
-                if click and store.settings.shutter_sound:
-                    page.run_task(snap_sound)
+            if feedback and click and store.settings.shutter_sound:
+                page.run_task(snap_sound)
             data = None
             for attempt in range(2):
-                try:
-                    data = await cam.take_picture()
+                try:                                      # a camera that never answers can't hold the app up
+                    data = await asyncio.wait_for(cam.take_picture(), timeout=6)
                     break
                 except Exception:
+                    if not cam_ok["on"]:
+                        break
                     await asyncio.sleep(0.15)
+            if lit:
+                flash.animate_opacity = ft.Animation(260, ft.AnimationCurve.EASE_OUT); flash.opacity = 0
+                page.update()
             if not data:
                 return False
             t = asyncio.ensure_future(keep(data)); saving.append(t)
@@ -1228,7 +1238,11 @@ async def main(page: ft.Page):
                              style=ft.TextStyle(shadow=[ft.BoxShadow(blur_radius=18, color="#B0000000")]))
         timer_run = {"on": False}
 
+        cam_ok = {"on": False}                           # set once the camera has opened
+
         async def shoot(e):
+            if not cam_ok["on"]:
+                return
             if timer_run["on"]:                          # a tap during the countdown stops it
                 timer_run["on"] = False
                 return
@@ -1258,7 +1272,7 @@ async def main(page: ft.Page):
 
         async def sport(e):
             """Sport mode: 10 photos in a fast burst. The flash is off for them, since it can't keep up."""
-            if busy["shot"] or busy["sport"]:
+            if busy["shot"] or busy["sport"] or not cam_ok["on"]:
                 return
             busy["sport"] = True; ready(False)
             was = flash_state["i"]
@@ -1273,10 +1287,15 @@ async def main(page: ft.Page):
             note.visible = True
             got = 0
             try:
+                busy["stop"] = False
                 for k in range(10):
+                    if busy["stop"]:
+                        break
                     sport_btn.content.controls[1].value = f"{k + 1} of 10"; page.update()
-                    if await take_one(feedback=k == 0 or k % 3 == 0):
+                    if await take_one(feedback=k == 0 or k % 3 == 0, screen_flash=False):
                         got += 1
+                    else:
+                        break                             # the camera stopped answering: end the burst
             finally:
                 if was:
                     try:
@@ -1291,12 +1310,19 @@ async def main(page: ft.Page):
             note.visible = False
             page.update()
 
+        closing = {"on": False}
+
         async def done(e):
-            for _ in range(100):                       # let photos still being taken or saved finish first
+            if closing["on"]:                          # a second tap on Done while the first is finishing
+                return
+            closing["on"] = True
+            timer_run["on"] = False; busy["stop"] = True   # stop a countdown or a Sport burst
+            for _ in range(30):                        # let photos still being taken or saved finish first (3 s at most)
                 if not busy["shot"] and not busy["sport"] and all(t.done() for t in saving):
                     break
                 await asyncio.sleep(0.1)
-            page.views.pop()
+            if page.views and page.views[-1].route == "/camera":
+                page.views.pop()
             page.on_keyboard_event = before_keys
             if click in page.services:
                 page.services.remove(click)
@@ -1341,13 +1367,24 @@ async def main(page: ft.Page):
                        (fc.FlashMode.TORCH, ft.Icons.FLASHLIGHT_ON, "Light on")]
         flash_state = {"i": 0}
 
+        def front_lens():
+            return getattr(lenses["now"], "lens_direction", None) == fc.CameraLensDirection.FRONT
+
         async def flash_tap(e):
+            if front_lens():                             # the selfie camera: the screen itself is the flash
+                i = 0 if flash_state["i"] else 1
+                flash_state["i"] = i
+                flash_btn.icon = ft.Icons.FLASH_ON if i else ft.Icons.FLASH_OFF
+                flash_btn.tooltip = "Screen flash on" if i else "Flash off"
+                flash_btn.icon_color = "#FFC440" if i else "white"
+                page.update()
+                return
             i = (flash_state["i"] + 1) % len(flash_modes)
             mode, icon, tip = flash_modes[i]
             try:
                 await cam.set_flash_mode(mode)
             except Exception:
-                return                                   # this camera has no flash (most front cameras)
+                return                                   # this camera has no flash
             flash_state["i"] = i
             flash_btn.icon, flash_btn.tooltip = icon, tip
             flash_btn.icon_color = "#FFC440" if i else "white"
@@ -1456,10 +1493,12 @@ async def main(page: ft.Page):
                     await r
         page.on_keyboard_event = keys
 
-        page.views.append(ft.View(route="/camera", bgcolor="black", padding=0, controls=[
-            ft.Stack([ft.GestureDetector(content=cam, on_tap_down=focus_at, on_scale_start=pinch_start,
-                                         on_scale_update=pinch, on_size_change=sized,
-                                         left=0, right=0, top=0, bottom=0),
+        page.views.append(ft.View(route="/camera", bgcolor="black", padding=0, data=done, controls=[
+            # the camera sits in the stack as before; a see-through layer over it catches the taps and pinches
+            ft.Stack([cam,
+                      ft.GestureDetector(content=ft.Container(bgcolor="#00000000"), on_tap_down=focus_at,
+                                         on_scale_start=pinch_start, on_scale_update=pinch,
+                                         on_size_change=sized, left=0, right=0, top=0, bottom=0),
                       grid, ring,
                       ft.Container(note, alignment=ft.Alignment(0, 0), padding=30, ignore_interactions=True),
                       ft.Container(count_down, alignment=ft.Alignment(0, 0), left=0, right=0, top=0, bottom=0,
@@ -1487,6 +1526,7 @@ async def main(page: ft.Page):
             # the phone asks once for camera access the first time this runs
             await cam.initialize(back[0], fc.ResolutionPreset.VERY_HIGH, enable_audio=False)
             lenses["all"], lenses["now"] = cams, back[0]
+            cam_ok["on"] = True
             flip_btn.visible = len(cams) > 1                 # only shown when the phone has a second camera
             try:
                 zoom["min"], zoom["max"] = await cam.get_min_zoom_level(), await cam.get_max_zoom_level()
@@ -1494,9 +1534,11 @@ async def main(page: ft.Page):
             except Exception:
                 pass
             page.update()
-        except Exception:
-            note.value = ("Good Eye can't open the camera. If you said no to camera access, you can allow it in "
-                          "your phone's Settings, under Apps, Good Eye, Permissions.")
+        except Exception as err:
+            denied = any(w in str(err).lower() for w in ("denied", "permission", "access"))
+            note.value = ("Camera access is off for Good Eye. You can turn it on in your phone's Settings, under "
+                          "Apps, Good Eye, Permissions." if denied else
+                          "Good Eye couldn't open the camera just now. Tap Done and open it again.")
             note.visible = True
             page.update()
 
@@ -1515,6 +1557,10 @@ async def main(page: ft.Page):
         page.padding = 16
     def view_pop(e):
         if len(page.views) > 1:
+            if page.views[-1].route == "/camera":       # the back gesture on the camera does what Done does
+                done_btn = getattr(page.views[-1], "data", None)
+                if callable(done_btn):
+                    page.run_task(done_btn, None); return
             page.views.pop(); page.update()
     page.on_view_pop = view_pop                     # the phone's back gesture closes an open card or photo
     page.navigation_bar = nav_bar

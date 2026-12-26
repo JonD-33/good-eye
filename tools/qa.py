@@ -274,6 +274,12 @@ if find("Learn"):
     if b:                                         # the picture sits just above its caption
         tap_at(VW / 2, b[1] - 60, "show the guide", "Learn: tapping the picture hides the guide")
 tap("Take a look", "Choose photos", "the Take a look tab goes home")
+if find("Take a photo"):                        # the camera screen's layout (a browser has no camera to show)
+    tap("Take a photo", "0 taken", "the camera screen opens with its buttons")
+    shot("14-camera")
+    record("the camera screen shows Sport mode and Done", bool(find("Sport")) and bool(find("Done")))
+    tap("Done", "Choose photos", "Done leaves the camera")
+    tap("Done", "Choose photos", "a second Done is harmless", secs=3)
 lines.append("NOTE the camera can't run in a browser: tests/test_app_flow.py presses its shutter, sound, switch and Done")
 
 with open(os.path.join(OUT, f"qa-{MODE}.txt"), "w") as f:

@@ -390,8 +390,9 @@ def open_card_view(page, c, st, open_photo, on_back, back_label="‹ Back"):
 RING_SLOTS = 7          # the approved ring: a front card, two side cards, two off-screen, two backs at the top
 TURN = 300              # ms for one turn: quick, so a swipe answers at once
 SPARKS, SPARKS_AT_ONCE = 6, 3        # sparkles: a few at a time, each in a new spot (FJ, Dec 26)
-SPECKS, SPECK_PX = 14, 30            # the drifting three-dot specks, a little bigger than before
-SPECK_MS, SPECK_DRIFT = 9000, 70     # each glide: 9 s, about 70 points up and to the right, slow and soft
+SPECKS, SPECK_PX = 5, 30             # the three-square trails: about 4 or 5 on screen at a time (FJ, Dec 26)
+SPECK_MS, SPECK_DRIFT = 2600, 230    # each glide: 2.6 s, about 230 points up and to the right, fading in and out
+SPECK_FADE = 700                     # ms to fade in, and to fade out at the end of the glide
 FRONT = 1.1                          # the front card grows a little more as it comes to the front, so it's about
                                      # half again as big as the side cards (FJ, Dec 26)
 
@@ -853,7 +854,7 @@ class CardCircle:
 
     def make_speck(self):
         return overlay("ring/specks.png", width=SPECK_PX, height=SPECK_PX, left=0, top=0, opacity=0,
-                       animate_opacity=ft.Animation(2500, ft.AnimationCurve.EASE_IN_OUT),
+                       animate_opacity=ft.Animation(SPECK_FADE, ft.AnimationCurve.EASE_IN_OUT),
                        animate_position=ft.Animation(SPECK_MS, ft.AnimationCurve.LINEAR))
 
     def new_speck(self, sp, first=False):
@@ -874,7 +875,7 @@ class CardCircle:
         glide = SPECK_MS / 1000
         for j, sp in enumerate(self.specks):        # set the specks off, each at its own point in its glide
             sp.left, sp.top = sp._to; sp.opacity = self.rnd.uniform(0.55, 0.9)
-            sp._end = now + glide * (0.3 + 0.7 * j / max(1, len(self.specks) - 1)); sp._out = False
+            sp._end = now + glide * (j + 1) / len(self.specks); sp._out = False   # staggered, never together
         try:
             self.page.update()
         except Exception:
@@ -904,7 +905,7 @@ class CardCircle:
                     sp.opacity = 1; sp.scale = 1; due[j] = now + self.rnd.uniform(1.4, 2.4); changed = True
             jump = []
             for sp in self.specks:
-                if not sp._out and now >= sp._end - 2.5:     # near the end of its glide: fade out
+                if not sp._out and now >= sp._end - SPECK_FADE / 1000:   # near the end of its glide: fade out
                     sp.opacity = 0; sp._out = True; changed = True
                 elif sp._out and now >= sp._end:
                     jump.append(sp)
